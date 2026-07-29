@@ -1,18 +1,21 @@
 # E-commerce Sales & Customer Analytics
 
-Projeto completo de engenharia e análise de dados para um e-commerce brasileiro
-fictício: dados sintéticos, qualidade, ETL, modelo estrela, DuckDB, SQL, RFM,
-cohorts, curva ABC, funil operacional, Streamlit e exportação para Power BI.
+![Python 3.11–3.13](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-analytics-FFF000?logo=duckdb&logoColor=111111)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green.svg)](LICENSE)
 
-> **Aviso:** todos os clientes, vendedores, produtos, localidades, pedidos,
-> avaliações, custos e valores deste projeto são sintéticos. Nenhuma conclusão
-> representa uma empresa ou pessoa real.
+Pipeline analítico ponta a ponta para um e-commerce brasileiro fictício:
+qualidade e quarentena, camadas Raw/Silver/Gold, modelo dimensional, DuckDB,
+SQL, RFM, coortes, curva ABC, funil operacional e dashboard Streamlit. O
+pipeline também prepara tabelas para consumo no Power BI; nenhum arquivo
+`.pbix` é distribuído.
 
-## 1. Título
+> **Dados sintéticos:** clientes, vendedores, produtos, localidades, pedidos,
+> avaliações, custos e valores são artificiais e determinísticos. Nenhuma
+> conclusão representa uma empresa ou pessoa real.
 
-**E-commerce Sales & Customer Analytics**
-
-Repositório: `ecommerce-sales-customer-analytics`
+## 1. Visão rápida
 
 | Item | Contrato |
 |---|---|
@@ -21,6 +24,8 @@ Repositório: `ecommerce-sales-customer-analytics`
 | Janela padrão | 18 meses |
 | Python | 3.11–3.13 |
 | Banco | DuckDB local |
+| Interface | dashboard Streamlit com dez páginas |
+| Validação | 241 testes; cobertura de 86,63% |
 | Licença | MIT |
 
 ## 2. Descrição
@@ -40,9 +45,9 @@ grupo aparece junto ao valor. Níveis atuais não são exibidos como variação.
 This is a self-contained e-commerce analytics portfolio project built with
 synthetic, deterministic data. It demonstrates Python, pandas, data quality,
 ETL, dimensional modeling, DuckDB SQL, RFM segmentation, cohort retention, ABC
-analysis, an operational funnel, Streamlit dashboards, testing, and Power BI
-exports. It contains no real customer or company data and requires no external
-database or paid API.
+analysis, an operational funnel, Streamlit dashboards, testing, and
+Power BI-ready exports. It contains no real customer or company data and
+requires no external database or paid API.
 
 ## 3. Problema de negócio
 
@@ -52,14 +57,14 @@ database or paid API.
 
 O projeto permite investigar:
 
-- evolução de receita reconhecida, pedidos, ticket e margem demonstrativa;
+- evolução de receita reconhecida, pedidos, ticket, lucro e margem reconhecidos;
 - clientes novos, recorrentes, recompra e retenção;
 - produtos, categorias, vendedores e regiões;
 - pagamentos, parcelamento, frete, cancelamento, devoluções e reembolsos;
 - desempenho por canal de venda e região;
 - prazo, atraso e perdas no funil;
 - avaliações e associação descritiva com a entrega;
-- concentração de receita, RFM, cohorts e curva ABC;
+- concentração de receita, RFM, coortes e curva ABC;
 - qualidade dos dados e histórico do pipeline.
 
 ## 4. Solução
@@ -69,7 +74,7 @@ A solução combina três perspectivas:
 1. **engenharia:** geração, contratos de schema, limpeza, qualidade, quarentena,
    carga transacional e observabilidade;
 2. **analytics:** KPIs canônicos, modelo estrela, SQL em três níveis, RFM,
-   cohorts, ABC e funil;
+   coortes, ABC e funil;
 3. **comunicação:** dashboard, notebook, exportações, dicionários, case e
    relatório executivo derivado da execução.
 
@@ -83,19 +88,19 @@ não são mockups nem resultados de empresa.
 
 | Resumo executivo | Vendas |
 |---|---|
-| ![Dashboard — Resumo executivo](docs/images/dashboard_executivo.png) | ![Dashboard — Vendas](docs/images/dashboard_vendas.png) |
+| ![Dashboard — Resumo executivo](docs/images/dashboard_executivo.jpg) | ![Dashboard — Vendas](docs/images/dashboard_vendas.jpg) |
 
-| Clientes e RFM | Cohorts |
+| Clientes e RFM | Coortes |
 |---|---|
-| ![Dashboard — Clientes e RFM](docs/images/dashboard_clientes_rfm.png) | ![Dashboard — Cohorts](docs/images/dashboard_cohorts.png) |
+| ![Dashboard — Clientes e RFM](docs/images/dashboard_clientes_rfm.jpg) | ![Dashboard — Coortes](docs/images/dashboard_cohorts.jpg) |
 
 | Produtos | Operações |
 |---|---|
-| ![Dashboard — Produtos](docs/images/dashboard_produtos.png) | ![Dashboard — Operações](docs/images/dashboard_operacoes.png) |
+| ![Dashboard — Produtos](docs/images/dashboard_produtos.jpg) | ![Dashboard — Operações](docs/images/dashboard_operacoes.jpg) |
 
 | Qualidade |
 |---|
-| ![Dashboard — Qualidade](docs/images/dashboard_qualidade.png) |
+| ![Dashboard — Qualidade](docs/images/dashboard_qualidade.jpg) |
 
 ## 6. Arquitetura
 
@@ -108,10 +113,10 @@ flowchart LR
     Q --> S["Silver<br/>limpa e tipada"]
     S --> M["Gold<br/>modelo + analytics"]
     M --> D[("DuckDB")]
-    D --> V["22 views SQL"]
+    D --> V["Views analíticas"]
     V --> A["Streamlit"]
-    D --> N["Notebook / 34 queries"]
-    M --> E["CSV / XLSX / Power BI"]
+    D --> N["Notebook / consultas SQL"]
+    M --> E["CSV / XLSX / tabelas para Power BI"]
 ```
 
 Detalhes e decisões estão em
@@ -131,7 +136,7 @@ O fluxo executa:
 7. quarentena de registros inseguros;
 8. enriquecimento de receita, devolução, reembolso, custo, margem, prazo e atraso;
 9. criação de dimensões e fatos;
-10. KPIs, RFM, cohorts, ABC e funil;
+10. KPIs, RFM, coortes, ABC e funil;
 11. carga DuckDB e criação de views;
 12. exportações e relatório;
 13. registro de execução, volume, rejeições e duração.
@@ -175,6 +180,8 @@ flowchart TD
     FO --> FRET["fact_returns"]
     FI --> FRET
     FPR["fact_pipeline_runs"] --> FDQ["fact_data_quality"]
+    FPR --> FDQO["fact_data_quality_occurrences"]
+    FDQ -. "regra + execução" .-> FDQO
 ```
 
 Grãos centrais:
@@ -182,10 +189,11 @@ Grãos centrais:
 - `fact_orders`: um pedido;
 - `fact_order_items`: um item numerado;
 - `fact_payments`: uma transação;
-- `fact_reviews`: uma avaliação;
+- `fact_reviews`: uma avaliação modelada; análises de experiência exigem nota preenchida;
 - `fact_returns`: uma solicitação de devolução em um item;
 - `fact_pipeline_runs`: uma execução/registro de pipeline;
-- `fact_data_quality`: uma regra executada.
+- `fact_data_quality`: uma regra executada em uma execução;
+- `fact_data_quality_occurrences`: uma violação de regra em um registro físico.
 
 Consulte [`docs/data_model.md`](docs/data_model.md) e
 [`docs/data_dictionary.md`](docs/data_dictionary.md).
@@ -194,7 +202,8 @@ Consulte [`docs/data_model.md`](docs/data_model.md) e
 
 O contrato cobre:
 
-- **vendas:** receita bruta/líquida/reconhecida, reembolso, custo, margem,
+- **vendas:** receita bruta, descontos, receita líquida, reembolsos, receita
+  reconhecida, custos, lucro bruto, lucro reconhecido, margens percentuais,
   pedidos, itens, ticket, crescimento e acumulado;
 - **clientes:** únicos, novos, recorrentes, recompra, frequência, intervalo,
   receita por cliente e LTV histórico demonstrativo;
@@ -223,10 +232,12 @@ Clientes fiéis, Em risco e Hibernando — são convenções analíticas deste p
 não categorias universais. Veja
 [`docs/rfm_analysis.md`](docs/rfm_analysis.md).
 
-## 12. Cohorts
+## 12. Coortes
 
-O cohort é o mês da primeira compra válida. Cliente ativo é quem realiza ao menos
-uma compra válida no mês; retenção é a proporção do cohort ativo no mês N.
+A coorte é definida pelo mês da primeira compra válida. Cliente ativo é quem
+realiza ao menos uma compra válida no mês; retenção é a proporção da coorte
+ativa no mês N. Campos físicos como `cohort_month` preservam a nomenclatura
+técnica do modelo.
 
 A saída inclui tamanho, clientes ativos, receita, pedidos, retenção mensal e
 retorno acumulado. Meses incompletos são sinalizados e ausências não são
@@ -244,27 +255,33 @@ O gerador injeta pequenas quantidades de:
 - chaves órfãs, pagamentos duplicados e pedidos sem pagamento;
 - notas fora de 1–5 e totais divergentes.
 
-Cada regra registra `rule_id`, alvo, severidade, ocorrências, percentual afetado,
-status, exemplos limitados e momento da execução. Registros sem segurança
-analítica vão para quarentena. Consulte
+O modelo separa conceitos que não devem ser confundidos:
+
+- `fact_data_quality`: uma linha por regra executada e `run_id`;
+- `fact_data_quality_occurrences`: uma linha por violação em um registro físico;
+- registro afetado: registro físico com ao menos uma ocorrência;
+- quarentena: registro físico rejeitado pela limpeza determinística;
+- `fact_pipeline_runs`: uma linha por execução completa do pipeline.
+
+Uma regra é aprovada quando sua contagem de ocorrências é zero. Uma execução
+pode terminar com sucesso e ainda conter regras reprovadas quando as condições
+foram sinalizadas ou tratadas conforme o contrato. Consulte
 [`docs/data_quality.md`](docs/data_quality.md) e a
-[`auditoria da página`](docs/DATA_QUALITY_PAGE_AUDIT.md). O detalhe canônico em
-`fact_data_quality_occurrences` preserva uma linha por violação; a página separa
-explicitamente regras, ocorrências, registros físicos afetados e quarentena.
+[`auditoria da página`](docs/DATA_QUALITY_PAGE_AUDIT.md).
 
 ## 14. SQL
 
 O diretório `sql/` contém:
 
 - `schema.sql`;
-- `views.sql` com 22 views;
+- `views.sql` com 21 views;
 - `basic_queries.sql` com 10 consultas;
 - `intermediate_queries.sql` com 10 consultas;
 - `advanced_queries.sql` com 14 consultas.
 
 As 34 consultas têm pergunta de negócio, conceito SQL e interpretação esperada.
 Incluem joins, CTEs, subqueries, janelas, `ROW_NUMBER`, `RANK`, `DENSE_RANK`,
-`LAG`, `LEAD`, média móvel, percentis, ABC, RFM, retenção, cohorts, devoluções
+`LAG`, `LEAD`, média móvel, percentis, ABC, RFM, retenção, coortes, devoluções
 e canais.
 
 Guia: [`docs/sql_analysis.md`](docs/sql_analysis.md).
@@ -294,8 +311,17 @@ Filtros globais incluem período, região/UF, categoria, vendedor, canal, status
 RFM e pagamento. A aplicação lê DuckDB/Gold, usa cache de consulta, trata estados
 vazios e permite downloads.
 
-A origem, o universo e os denominadores do funil operacional estão documentados
-em [`docs/FUNNEL_AUDIT.md`](docs/FUNNEL_AUDIT.md).
+O funil começa com todos os pedidos criados no período filtrado, inclusive os
+posteriormente cancelados; os cards comerciais excluem cancelamentos. As etapas
+seguintes são cumulativas e a etapa Avaliado exige `review_score` preenchido.
+A origem e os denominadores estão em
+[`docs/FUNNEL_AUDIT.md`](docs/FUNNEL_AUDIT.md).
+
+A página de experiência usa
+`vw_customer_experience_reviews`, no grão de uma linha por review válida.
+Categoria, vendedor e pagamento principais são escolhidos por regras
+determinísticas, evitando multiplicação por itens. Detalhes:
+[`docs/CUSTOMER_EXPERIENCE_AUDIT.md`](docs/CUSTOMER_EXPERIENCE_AUDIT.md).
 
 ## 16. Instalação
 
@@ -381,7 +407,8 @@ pytest --cov=ecommerce_analytics --cov-report=term-missing --cov-report=html
 
 Na validação mais recente, `241` testes passaram e a cobertura total de
 linhas/branches foi de `86,63%`, acima do limite mínimo configurado de
-`70%`. As dez páginas também passaram pelo `AppTest` do Streamlit.
+`70%`. Na preparação de publicação, as dez páginas foram carregadas no
+Streamlit sem exceções. A instalação limpa foi validada com Python 3.12.10.
 
 Gates de segurança:
 
@@ -393,7 +420,8 @@ python -m pip check
 ```
 
 A CI executa Python 3.11, 3.12 e 3.13. Consulte
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+[`CONTRIBUTING.md`](CONTRIBUTING.md). O registro completo dos gates está em
+[`docs/PRE_PUBLICATION_AUDIT.md`](docs/PRE_PUBLICATION_AUDIT.md).
 
 ## 19. Estrutura
 
@@ -436,7 +464,8 @@ estrutura clonável.
 
 ## 20. Resultados sintéticos
 
-Uma execução de referência com a configuração padrão produziu:
+A execução de referência `RUN_20260728T192828_3D2937B2`, com a configuração
+padrão, produziu:
 
 | Evidência | Resultado |
 |---|---:|
@@ -446,13 +475,23 @@ Uma execução de referência com a configuração padrão produziu:
 | Pedidos criados modelados | 11.998 |
 | Pedidos válidos (não cancelados) | 11.124 |
 | Clientes ativos | 5.779 |
+| Avaliações válidas | 7.518 |
 | Solicitações de devolução modeladas | 713 |
+| Devoluções concluídas | 571 |
+| Receita bruta | R$ 1.984.969,15 |
+| Descontos | R$ 69.066,64 |
+| Receita líquida | R$ 1.915.902,51 |
 | Reembolsos concluídos | R$ 51.173,71 |
-| Receita reconhecida após devoluções | R$ 1.864.728,80 |
+| Receita reconhecida | R$ 1.864.728,80 |
+| Lucro bruto | R$ 732.102,09 |
 | Lucro reconhecido | R$ 719.593,51 |
-| Margem reconhecida | 38,6% |
+| Margem bruta | 38,21% |
+| Margem reconhecida | 38,59% |
+| Regras de qualidade | 110 |
+| Registros em quarentena | 17 |
 | Consultas SQL | 34 |
-| Views DuckDB | 18 |
+| Views DuckDB | 21 |
+| Testes / cobertura | 241 / 86,63% |
 
 Esses valores descrevem a demonstração sintética desta versão. Receita, lucro, margem,
 retenção e recomendações devem ser lidas do banco/relatório da mesma execução,
@@ -464,17 +503,16 @@ não copiadas como impacto real. O relatório está em
 - custos, margens e geografia são simulados;
 - não há estoque, impostos, CAC, chargeback ou conciliação contábil;
 - devoluções e reembolsos são sintéticos e simplificados, sem fluxo logístico reverso;
-- 18 meses truncam LTV e maturidade de cohorts;
+- 18 meses truncam LTV e maturidade de coortes;
 - relações entre atraso, frete e nota são descritivas, não causais;
 - o projeto é local e educacional, não uma plataforma de produção;
-- o `.pbix` não é distribuído;
+- o pipeline exporta tabelas para Power BI, mas não distribui um `.pbix`;
 - metas de negócio exigiriam baseline e contexto reais.
 
 ## 22. Roadmap
 
-- ampliar testes de regressão do dashboard;
+- ampliar testes ponta a ponta de filtros globais e períodos sem dados;
 - adicionar cenários configuráveis de sazonalidade;
-- aprofundar decomposição de funil por tempo entre etapas;
 - documentar exemplo completo do adaptador público;
 - avaliar exportação estática do relatório após a execução.
 
