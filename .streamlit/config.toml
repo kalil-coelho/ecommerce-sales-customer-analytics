@@ -1,0 +1,66 @@
+[theme]
+base = "light"
+primaryColor = "#1877C9"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#172033"
+font = "sans serif"
+headingFont = "sans serif"
+headingFontWeights = [750, 700, 650, 650, 600, 600]
+baseRadius = "0.75rem"
+buttonRadius = "0.6rem"
+borderColor = "#DCE5EF"
+dataframeBorderColor = "#DCE5EF"
+dataframeHeaderBackgroundColor = "#EEF4FA"
+showWidgetBorder = true
+showSidebarBorder = true
+linkColor = "#1268AD"
+chartCategoricalColors = [
+  "#1877C9",
+  "#0F9D8A",
+  "#6E56CF",
+  "#E39A22",
+  "#D95555",
+  "#2E9CCA",
+  "#7A8B99",
+  "#43A047"
+]
+chartSequentialColors = [
+  "#EAF4FC",
+  "#CFE6F7",
+  "#9CCFEE",
+  "#62B3DF",
+  "#2D91CB",
+  "#1268AD",
+  "#0B497E"
+]
+chartDivergingColors = [
+  "#B42318",
+  "#D95555",
+  "#F4B7B2",
+  "#F8FAFC",
+  "#A7DED5",
+  "#43A993",
+  "#087A67"
+]
+
+[theme.sidebar]
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#243247"
+primaryColor = "#1877C9"
+borderColor = "#D6E0EA"
+headingFont = "sans serif"
+baseRadius = "0.65rem"
+buttonRadius = "0.55rem"
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = false
+
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true
+runOnSave = true

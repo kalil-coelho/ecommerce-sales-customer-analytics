@@ -1,0 +1,72 @@
+name: Sugerir melhoria
+description: Proponha uma melhoria focada, reproduzível e compatível com dados sintéticos.
+title: "[Melhoria]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Explique a decisão que a melhoria apoia. Roadmap não significa funcionalidade aprovada.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema
+      description: Qual limitação ou necessidade existe hoje?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      description: Descreva a menor solução útil.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área principal
+      options:
+        - Dados sintéticos
+        - Qualidade
+        - ETL/modelagem
+        - KPI/análise
+        - SQL
+        - Dashboard
+        - Power BI/exportação
+        - Testes/CI
+        - Documentação
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critérios de aceite
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: metric_impact
+    attributes:
+      label: Impacto em dados ou KPIs
+      description: Informe grão, filtros ou definições afetadas; escreva "nenhum" quando aplicável.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Restrições
+      options:
+        - label: A proposta funciona sem dados privados ou serviço pago.
+          required: true
+        - label: A proposta não exige versionar dados de terceiros.
+          required: true
+        - label: Considerei testes e documentação necessários.
+          required: true

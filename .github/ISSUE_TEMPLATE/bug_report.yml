@@ -1,0 +1,88 @@
+name: Relatar bug
+description: Informe uma falha reproduzível no pipeline, SQL, exportação ou dashboard.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado pelo relato. Não inclua dados reais, segredos, bancos ou caminhos pessoais.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o comportamento observado e o esperado.
+      placeholder: Ao executar ..., ocorreu ...; eu esperava ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - Geração/extração
+        - Limpeza/qualidade
+        - Modelagem/KPIs
+        - DuckDB/SQL
+        - Dashboard
+        - Notebook/exportação
+        - Testes/CI
+        - Documentação
+        - Outra
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Passos para reproduzir
+      description: Use a seed sintética e comandos relativos ao projeto.
+      placeholder: |
+        1. Instale ...
+        2. Execute ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: command
+    attributes:
+      label: Comando
+      placeholder: python -m ecommerce_analytics.cli --small run-all
+
+  - type: input
+    id: python
+    attributes:
+      label: Versão do Python
+      placeholder: "3.12.x"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Sistema operacional
+      placeholder: Windows 11, Ubuntu 24.04, macOS ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidência sanitizada
+      description: Cole somente a mensagem necessária, sem payloads completos ou dados pessoais.
+      render: shell
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Confirmações
+      options:
+        - label: Usei apenas dados sintéticos ou fixtures fictícias.
+          required: true
+        - label: Removi segredos e caminhos pessoais.
+          required: true
+        - label: Procurei issues abertas semelhantes.
+          required: true
