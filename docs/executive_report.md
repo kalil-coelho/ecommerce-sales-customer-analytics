@@ -7,7 +7,7 @@ projeto. Nenhum resultado representa uma empresa, pessoa ou transação real.
 
 | Escopo | Valor |
 |---|---|
-| Execução | `RUN_20260728T192828_3D2937B2` |
+| Execução | `RUN_20260730T141925_EF1D3CFC` |
 | Período analisado | 2024-01-01 a 2025-06-30 |
 
 ## Perguntas analisadas

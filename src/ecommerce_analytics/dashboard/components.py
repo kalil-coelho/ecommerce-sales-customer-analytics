@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from numbers import Real
 
 import pandas as pd
 import plotly.express as px
@@ -14,8 +15,12 @@ from ecommerce_analytics.dashboard.charts import PLOTLY_CONFIG, style_figure
 from ecommerce_analytics.dashboard.constants import COLORS
 from ecommerce_analytics.dashboard.formatting import (
     dataframe_to_csv,
+    format_brl,
     format_date,
+    format_number,
+    format_percent,
     localize_dataframe,
+    localize_value,
 )
 from ecommerce_analytics.dashboard.models import GlobalFilters
 from ecommerce_analytics.dashboard.semantics import (
@@ -33,6 +38,7 @@ class DashboardContext:
 
     frames: Mapping[str, pd.DataFrame]
     available_relations: tuple[str, ...]
+    previous_frames: Mapping[str, pd.DataFrame] | None = None
     filters: GlobalFilters | None = None
     updated_at: pd.Timestamp | None = None
 
@@ -45,6 +51,17 @@ class DashboardContext:
         """Diferencia uma relação carregada e vazia de uma relação ausente."""
 
         return relation in self.frames
+
+    def comparison_frame(self, relation: str) -> pd.DataFrame:
+        """Une período anterior e atual, já com as mesmas dimensões filtradas."""
+
+        current = self.frame(relation)
+        if self.previous_frames is None:
+            return current
+        previous = self.previous_frames.get(relation, pd.DataFrame())
+        if previous.empty:
+            return current
+        return pd.concat([previous, current], ignore_index=True)
 
 
 def _filter_summary(filters: GlobalFilters | None) -> str:
@@ -162,6 +179,15 @@ def no_data(message: str = "Não há dados para os filtros selecionados.") -> No
     st.info(f"{message} Ajuste os filtros globais ou execute novamente o pipeline.")
 
 
+def _localized_chart_data(data: pd.DataFrame) -> pd.DataFrame:
+    """Traduz categorias exibidas em eixos, legendas e tooltips."""
+
+    localized = data.copy()
+    for column in localized.select_dtypes(include=["object", "string"]).columns:
+        localized[column] = localized[column].map(localize_value)
+    return localized
+
+
 def line_figure(
     data: pd.DataFrame,
     *,
@@ -175,8 +201,9 @@ def line_figure(
 ) -> go.Figure:
     """Cria uma linha simples ou agrupada."""
 
+    visual_data = _localized_chart_data(data)
     figure = px.line(
-        data,
+        visual_data,
         x=x,
         y=y,
         color=color,
@@ -196,12 +223,18 @@ def line_figure(
     )
     figure.update_xaxes(title="")
     figure.update_yaxes(title=y_title)
-    if pd.api.types.is_datetime64_any_dtype(data[x]):
+    if pd.api.types.is_datetime64_any_dtype(visual_data[x]):
         figure.update_xaxes(tickformat="%m/%Y", hoverformat="%m/%Y")
     if money:
         figure.update_yaxes(tickprefix="R$ ", separatethousands=True)
+        for trace in figure.data:
+            trace.customdata = [format_brl(value) for value in trace.y]
+            trace.hovertemplate = "%{x}<br>%{customdata}<extra>%{fullData.name}</extra>"
     if percent:
         figure.update_yaxes(tickformat=".0%")
+        for trace in figure.data:
+            trace.customdata = [format_percent(value) for value in trace.y]
+            trace.hovertemplate = "%{x}<br>%{customdata}<extra>%{fullData.name}</extra>"
     return figure
 
 
@@ -221,8 +254,9 @@ def bar_figure(
 ) -> go.Figure:
     """Cria barras verticais ou horizontais."""
 
+    visual_data = _localized_chart_data(data)
     figure = px.bar(
-        data,
+        visual_data,
         x=x,
         y=y,
         color=color,
@@ -239,13 +273,32 @@ def bar_figure(
     figure = style_figure(figure, title=title, show_legend=color is not None)
     figure.update_xaxes(title=x_title)
     figure.update_yaxes(title=y_title)
-    if orientation == "v" and pd.api.types.is_datetime64_any_dtype(data[x]):
+    if orientation == "v" and pd.api.types.is_datetime64_any_dtype(visual_data[x]):
         figure.update_xaxes(tickformat="%m/%Y", hoverformat="%m/%Y")
     value_axis = figure.update_xaxes if orientation == "h" else figure.update_yaxes
     if money:
         value_axis(tickprefix="R$ ", separatethousands=True)
+        for trace in figure.data:
+            values = trace.x if orientation == "h" else trace.y
+            trace.customdata = [format_brl(value) for value in values]
+            label_token = "%{y}" if orientation == "h" else "%{x}"
+            trace.hovertemplate = (
+                f"{label_token}<br>%{{customdata}}<extra>%{{fullData.name}}</extra>"
+            )
     if percent:
         value_axis(tickformat=".0%")
+        for trace in figure.data:
+            values = trace.x if orientation == "h" else trace.y
+            trace.customdata = [format_percent(value) for value in values]
+            label_token = "%{y}" if orientation == "h" else "%{x}"
+            trace.hovertemplate = (
+                f"{label_token}<br>%{{customdata}}<extra>%{{fullData.name}}</extra>"
+            )
+    if not money and not percent:
+        for trace in figure.data:
+            values = trace.x if orientation == "h" else trace.y
+            if all(isinstance(value, Real) for value in values):
+                trace.customdata = [format_number(value) for value in values]
     if x_title == "Nota média" or y_title == "Nota média":
         value_axis(range=[0, 5], dtick=1)
     return figure
@@ -261,7 +314,7 @@ def donut_figure(
     """Cria uma composição proporcional sem efeito 3D."""
 
     figure = px.pie(
-        data,
+        _localized_chart_data(data),
         names=names,
         values=values,
         hole=0.58,

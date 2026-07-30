@@ -7,6 +7,7 @@ from collections.abc import Iterable
 import plotly.graph_objects as go
 
 from ecommerce_analytics.dashboard.constants import CHART_SEQUENCE, COLORS
+from ecommerce_analytics.dashboard.formatting import format_brl
 
 PLOTLY_CONFIG = {
     "displaylogo": False,
@@ -84,9 +85,4 @@ def empty_figure(title: str, message: str = "Sem dados para os filtros seleciona
 def brl_hover(values: Iterable[float]) -> list[str]:
     """Gera rótulos monetários pt-BR para tooltips."""
 
-    labels: list[str] = []
-    for value in values:
-        rendered = f"{float(value):,.2f}"
-        rendered = rendered.replace(",", "\0").replace(".", ",").replace("\0", ".")
-        labels.append(f"R$ {rendered}")
-    return labels
+    return [str(format_brl(value)) for value in values]

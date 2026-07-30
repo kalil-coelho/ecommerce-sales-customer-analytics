@@ -4,7 +4,7 @@
 
 | Escopo | Valor |
 |---|---|
-| Execução | `RUN_20260728T192828_3D2937B2` |
+| Execução | `RUN_20260730T141925_EF1D3CFC` |
 | Período | 2024-01-01 a 2025-06-30 |
 | Pedidos válidos | 11.124 |
 | Receita líquida antes de devoluções | R$ 1.915.902,51 |

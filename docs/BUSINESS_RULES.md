@@ -53,6 +53,10 @@ SUM(fact_order_items.recognized_revenue)
 - RFM usa a data posterior à compra válida mais recente como referência.
 - Recência menor recebe score maior; frequência e valor maiores recebem scores maiores.
 - O componente monetário, cohorts, ABC e LTV histórico usam receita reconhecida.
+- A coorte usa o mês da primeira compra válida em todo o histórico disponível,
+  antes dos filtros do dashboard.
+- Meses observáveis sem atividade são zero; meses futuros são ausentes. O mês
+  máximo só é incompleto quando a cobertura não alcança seu último dia.
 - LTV é retrospectivo e truncado pela janela; não é previsão e não inclui CAC.
 
 ## Entrega, cancelamento e experiência
@@ -64,6 +68,22 @@ SUM(fact_order_items.recognized_revenue)
   medidas comerciais zeradas.
 - Avaliação válida tem nota entre 1 e 5.
 - Relações entre prazo, frete e avaliação são descritivas, não causais.
+
+## Universos apresentados no dashboard
+
+- “Pedidos comerciais válidos” exclui cancelados; o funil e a taxa de
+  cancelamento começam em todos os pedidos criados.
+- “Clientes com pedidos válidos” não representa a base total de cadastros.
+- “Produtos distintos vendidos” conta `product_id`; “Unidades vendidas” soma
+  `quantity`; nenhuma das duas é a contagem de linhas de item.
+- Taxas de entrega usam entregues com SLA calculável; a taxa de pedidos com
+  devolução concluída usa pedidos comerciais válidos no denominador.
+- Avaliações válidas têm uma linha por `review_id` com nota válida; avaliações
+  negativas são notas 1 ou 2 divididas pelo mesmo universo.
+- Contagens de canal e região indicam presença em pedidos criados; a liderança
+  usa receita reconhecida.
+- “Linhas Raw processadas” é o volume físico de entrada da execução, não a soma
+  de entradas e saídas das etapas.
 
 ## Qualidade e publicação
 

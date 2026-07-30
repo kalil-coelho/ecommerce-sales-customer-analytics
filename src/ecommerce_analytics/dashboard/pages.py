@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ecommerce_analytics.dashboard.charts import style_figure
+from ecommerce_analytics.dashboard.cohorts import latest_complete_weighted_retention
 from ecommerce_analytics.dashboard.components import (
     DashboardContext,
     MetricSlot,
@@ -45,6 +46,16 @@ from ecommerce_analytics.dashboard.formatting import (
     format_duration,
     format_number,
     format_percent,
+    localize_value,
+)
+from ecommerce_analytics.dashboard.history import (
+    HISTORY_DISPLAY_LIMIT,
+    HistoryDataError,
+    pipeline_tooltip_frame,
+    prepare_pipeline_history,
+    prepare_quality_history,
+    quality_tooltip_frame,
+    validate_pipeline_stages,
 )
 from ecommerce_analytics.dashboard.metrics import (
     average_metric,
@@ -52,6 +63,7 @@ from ecommerce_analytics.dashboard.metrics import (
     boolean_rate,
     cohort_matrix,
     count_customers,
+    count_distinct,
     count_orders,
     grouped_metric,
     last_run_frame,
@@ -63,11 +75,11 @@ from ecommerce_analytics.dashboard.metrics import (
 )
 from ecommerce_analytics.dashboard.quality import (
     filter_quality_frames,
-    quality_history,
     quality_metrics,
     quality_reconciliation,
     severity_contract,
 )
+from ecommerce_analytics.dashboard.terminology import metric_title
 
 
 def _first_frame(context: DashboardContext, *relations: str) -> pd.DataFrame:
@@ -367,16 +379,19 @@ def render_executive(context: DashboardContext) -> None:
     monthly = context.frame("vw_monthly_revenue")
     sales = context.frame("vw_sales_overview")
     customers = context.frame("vw_customer_summary")
-    delivery = context.frame("vw_delivery_performance")
-    cancellations = context.frame("vw_cancellation_analysis")
-    reviews = context.frame("vw_review_analysis")
+    delivery = sales
+    cancellations = sales
+    reviews = context.frame("vw_customer_experience_reviews")
 
     if metric_source.empty:
         no_data("A visão executiva precisa de `vw_monthly_revenue` ou `vw_sales_overview`.")
         return
 
     finance = financial_metrics(metric_source)
-    changes = monthly_financial_changes(metric_source)
+    comparison_source = context.comparison_frame(
+        "vw_sales_overview" if context.has_relation("vw_sales_overview") else "vw_monthly_revenue"
+    )
+    changes = monthly_financial_changes(comparison_source)
     revenue = finance.recognized_revenue
     orders = count_orders(metric_source)
     ticket = finance.average_ticket
@@ -388,14 +403,14 @@ def render_executive(context: DashboardContext) -> None:
 
     cards = _metric_columns(6)
     cards[0].metric("Receita reconhecida", format_brl(revenue))
-    cards[1].metric("Pedidos", format_number(orders))
+    cards[1].metric(metric_title("valid_orders"), format_number(orders))
     cards[2].metric("Ticket médio", format_brl(ticket))
     cards[3].metric(
         "Lucro reconhecido",
         format_brl(finance.recognized_profit),
         secondary=(f"Margem reconhecida: {format_percent(finance.recognized_margin_rate)}"),
     )
-    cards[4].metric("Clientes", format_number(customer_count))
+    cards[4].metric(metric_title("active_customers"), format_number(customer_count))
     cards[5].comparison_metric(
         title="Receita reconhecida · último mês",
         current_value=changes.latest_recognized_revenue,
@@ -417,7 +432,8 @@ def render_executive(context: DashboardContext) -> None:
     st.caption(
         "Receita reconhecida é líquida de reembolsos concluídos; lucro reconhecido "
         "é receita reconhecida menos custo reconhecido. "
-        "Os cards respeitam apenas dimensões disponíveis na respectiva view."
+        "Pedidos comerciais válidos excluem cancelados; clientes são distintos com "
+        "ao menos um pedido válido. Os cards respeitam as dimensões disponíveis."
     )
 
     section_header(
@@ -468,7 +484,7 @@ def render_executive(context: DashboardContext) -> None:
         on_time = average_rate(metric_source, "on_time_rate")
         late_rate = 1 - on_time if on_time is not None else None
     cancellation_rate = _cancel_rate(cancellations)
-    review_source = delivery_orders if context.has_relation("vw_delivery_performance") else reviews
+    review_source = reviews
     review_score, _, negative_rate = _review_summary(review_source)
 
     alert_columns = st.columns(3)
@@ -476,16 +492,16 @@ def render_executive(context: DashboardContext) -> None:
         if late_rate is None:
             st.info("A taxa de atraso não está disponível neste recorte.")
         elif late_rate >= 0.15:
-            st.warning(f"Entregas atrasadas: {format_percent(late_rate)}.")
+            st.warning(f"Taxa de entregas atrasadas: {format_percent(late_rate)}.")
         else:
-            st.success(f"Entregas atrasadas: {format_percent(late_rate)}.")
+            st.success(f"Taxa de entregas atrasadas: {format_percent(late_rate)}.")
     with alert_columns[1]:
         if cancellation_rate is None:
             st.info("A taxa de cancelamento não está disponível neste recorte.")
         elif cancellation_rate >= 0.08:
-            st.warning(f"Cancelamentos: {format_percent(cancellation_rate)}.")
+            st.warning(f"Taxa de cancelamento: {format_percent(cancellation_rate)}.")
         else:
-            st.success(f"Cancelamentos: {format_percent(cancellation_rate)}.")
+            st.success(f"Taxa de cancelamento: {format_percent(cancellation_rate)}.")
     with alert_columns[2]:
         if review_score is None:
             st.info("A avaliação média não está disponível neste recorte.")
@@ -527,17 +543,23 @@ def render_sales(context: DashboardContext) -> None:
         return
 
     finance = financial_metrics(source)
-    changes = monthly_financial_changes(source)
+    changes = monthly_financial_changes(
+        context.comparison_frame(
+            "vw_sales_overview"
+            if context.has_relation("vw_sales_overview")
+            else "vw_monthly_revenue"
+        )
+    )
     revenue = finance.recognized_revenue
     orders = count_orders(source)
     ticket = finance.average_ticket
     kpis = _metric_columns(5)
     kpis[0].metric("Receita reconhecida", format_brl(revenue))
-    kpis[1].metric("Pedidos", format_number(orders))
+    kpis[1].metric(metric_title("valid_orders"), format_number(orders))
     kpis[2].metric("Ticket médio", format_brl(ticket))
     kpis[3].metric("Lucro reconhecido", format_brl(finance.recognized_profit))
     kpis[4].metric(
-        "Margem reconhecida %",
+        metric_title("recognized_margin_rate"),
         format_percent(finance.recognized_margin_rate),
     )
     monthly_kpis = _metric_columns(3, max_per_row=3)
@@ -570,6 +592,10 @@ def render_sales(context: DashboardContext) -> None:
         calculation="difference",
         favorable_direction="increase",
         comparison_reference="versus mês anterior",
+    )
+    st.caption(
+        "Pedidos comerciais válidos excluem cancelados. Receita, lucro e margem "
+        "usam o universo financeiro reconhecido após devoluções concluídas."
     )
 
     trend = time_series(source, "recognized_revenue")
@@ -699,7 +725,7 @@ def render_sales(context: DashboardContext) -> None:
                     y="revenue",
                     title="Receita média por mês do ano",
                     x_title="Mês",
-                    y_title="Receita",
+                    y_title="Receita reconhecida",
                     money=True,
                 )
             )
@@ -715,7 +741,7 @@ def render_sales(context: DashboardContext) -> None:
                     y="value",
                     title="Pedidos por número de parcelas",
                     x_title="Parcelas",
-                    y_title="Pedidos",
+                    y_title="Pedidos comerciais válidos",
                 )
             )
 
@@ -783,11 +809,15 @@ def render_customers(context: DashboardContext) -> None:
     frequency = average_metric(rfm, "frequency")
 
     kpis = _metric_columns(5)
-    kpis[0].metric("Clientes", format_number(customer_count))
+    kpis[0].metric(metric_title("active_customers"), format_number(customer_count))
     kpis[1].metric("Receita por cliente", format_brl(revenue_per_customer))
-    kpis[2].metric("Clientes recorrentes", format_percent(repeat_rate))
+    kpis[2].metric(metric_title("repeat_customer_rate"), format_percent(repeat_rate))
     kpis[3].metric("Frequência média", format_number(frequency, decimals=2))
-    kpis[4].metric("Clientes que pedem atenção", format_number(at_risk))
+    kpis[4].metric("Clientes em segmentos de atenção", format_number(at_risk))
+    st.caption(
+        "Segmentos de atenção: Em risco, Hibernando, Perdidos e Precisam de atenção. "
+        "A taxa de recompra usa clientes com dois ou mais pedidos válidos."
+    )
 
     left, right = st.columns([1, 1.3])
     with left:
@@ -905,8 +935,8 @@ def render_cohorts(context: DashboardContext) -> None:
     """Página 4 — cohorts mensais e retenção."""
 
     page_header(
-        "Cohorts e retenção",
-        "Retorno de clientes por mês da primeira compra e idade relativa do cohort.",
+        "Coortes e retenção",
+        "Retorno de clientes por mês da primeira compra e idade relativa da coorte.",
     )
     cohorts = _first_frame(
         context,
@@ -914,7 +944,7 @@ def render_cohorts(context: DashboardContext) -> None:
         "vw_customer_retention",
     )
     if cohorts.empty:
-        no_data("A view de retenção por cohort ainda não está disponível.")
+        no_data("A view de retenção por coorte ainda não está disponível.")
         return
 
     complete_column = resolve_column(cohorts, "complete_month")
@@ -926,11 +956,7 @@ def render_cohorts(context: DashboardContext) -> None:
         analytical_cohorts = cohorts.loc[complete_mask]
     matrix = cohort_matrix(analytical_cohorts)
     cohort_count = len(matrix)
-    latest_retention = None
-    if not matrix.empty:
-        non_initial = matrix.loc[:, [column for column in matrix.columns if column > 0]]
-        if not non_initial.empty:
-            latest_retention = float(non_initial.stack().iloc[-1])
+    latest_retention = latest_complete_weighted_retention(cohorts)
     cohort_size_data = grouped_metric(
         analytical_cohorts,
         "cohort_month",
@@ -941,19 +967,30 @@ def render_cohorts(context: DashboardContext) -> None:
     cohort_revenue = total_metric(analytical_cohorts, "cohort_revenue")
 
     kpis = st.columns(4)
-    kpis[0].metric("Cohorts", format_number(cohort_count))
+    kpis[0].metric("Coortes", format_number(cohort_count))
     kpis[1].metric("Clientes nas bases iniciais", format_number(initial_customers))
-    kpis[2].metric("Retenção observada mais recente", format_percent(latest_retention))
-    kpis[3].metric("Receita dos cohorts", format_brl(cohort_revenue))
+    kpis[2].metric(
+        "Retenção ponderada · último mês completo",
+        format_percent(latest_retention.rate),
+    )
+    kpis[3].metric("Receita das coortes", format_brl(cohort_revenue))
     if incomplete_rows:
         st.caption(
             f"{format_number(incomplete_rows)} observações de meses incompletos "
             "foram mantidas no download, mas excluídas dos indicadores e da matriz."
         )
+    if latest_retention.activity_month is not None:
+        st.caption(
+            f"Retenção ponderada de {format_number(latest_retention.active_customers)} "
+            f"clientes ativos sobre {format_number(latest_retention.eligible_customers)} "
+            f"clientes nas bases de {format_number(latest_retention.cohort_count)} coortes "
+            f"maduras no mês {latest_retention.activity_month:%m/%Y} "
+            f"(idades M{latest_retention.minimum_age}-M{latest_retention.maximum_age})."
+        )
 
     section_header("Matriz de retenção")
     if matrix.empty:
-        no_data("O cohort, o mês relativo e a taxa de retenção não puderam ser resolvidos.")
+        no_data("A coorte, o mês relativo e a taxa de retenção não puderam ser resolvidos.")
     else:
         figure = go.Figure(
             data=go.Heatmap(
@@ -968,12 +1005,12 @@ def render_cohorts(context: DashboardContext) -> None:
                 zmin=0,
                 zmax=1,
                 colorbar={"title": "Retenção", "tickformat": ".0%"},
-                hovertemplate=("Cohort %{y}<br>Mês %{x}<br>Retenção %{z:.1%}<extra></extra>"),
+                hovertemplate=("Coorte %{y}<br>Mês %{x}<br>Retenção %{z:.1%}<extra></extra>"),
             )
         )
         figure = style_figure(
             figure,
-            title="Retenção mensal por cohort",
+            title="Retenção mensal por coorte",
             height=max(390, 28 * len(matrix) + 150),
         )
         figure.update_xaxes(title="Meses desde a primeira compra", side="top")
@@ -983,7 +1020,7 @@ def render_cohorts(context: DashboardContext) -> None:
     left, right = st.columns(2)
     with left:
         if cohort_size_data.empty:
-            no_data("O tamanho inicial dos cohorts não está disponível.")
+            no_data("O tamanho inicial das coortes não está disponível.")
         else:
             cohort_size_data["dimension"] = pd.to_datetime(
                 cohort_size_data["dimension"], errors="coerce"
@@ -994,7 +1031,7 @@ def render_cohorts(context: DashboardContext) -> None:
                     cohort_size_data,
                     x="dimension",
                     y="value",
-                    title="Tamanho inicial dos cohorts",
+                    title="Tamanho inicial das coortes",
                     y_title="Clientes",
                 )
             )
@@ -1005,7 +1042,7 @@ def render_cohorts(context: DashboardContext) -> None:
             "cohort_revenue",
         )
         if cohort_revenue_data.empty:
-            no_data("A receita por cohort não está disponível.")
+            no_data("A receita por coorte não está disponível.")
         else:
             cohort_revenue_data["dimension"] = pd.to_datetime(
                 cohort_revenue_data["dimension"], errors="coerce"
@@ -1016,7 +1053,7 @@ def render_cohorts(context: DashboardContext) -> None:
                     cohort_revenue_data,
                     x="dimension",
                     y="value",
-                    title="Receita acumulada por cohort",
+                    title="Receita acumulada por coorte",
                     y_title="Receita",
                     money=True,
                 )
@@ -1025,19 +1062,25 @@ def render_cohorts(context: DashboardContext) -> None:
     with st.expander("Metodologia e limitações", expanded=True):
         st.markdown(
             """
-            - **Cohort:** mês da primeira compra do cliente.
+            - **Coorte:** mês da primeira compra comercial válida do cliente em todo o
+              histórico; filtros da página não recalculam essa atribuição.
             - **Cliente ativo:** cliente com ao menos um pedido válido no mês de atividade.
             - **Retorno:** nova compra em um mês posterior ao mês inicial.
             - **Retenção mensal:** clientes ativos no mês relativo divididos pelo tamanho
-              inicial do cohort; M0 representa a base inicial.
-            - Meses incompletos devem ser marcados por `is_complete_month` e interpretados
-              com cautela. A janela disponível encurta naturalmente para cohorts recentes.
+              inicial da coorte; M0 representa a base inicial.
+            - **Retenção ponderada do último mês completo:** soma de clientes ativos
+              dividida pela soma das bases das coortes maduras (M1+), sem média simples.
+            - Meses já observáveis sem retorno são 0%; meses futuros permanecem ausentes.
+              Meses incompletos são marcados por `is_complete_month`, excluídos dos KPIs
+              e matriz e preservados na tabela e no download.
+            - O período restringe meses de atividade. Demais filtros dimensionais não
+              são aplicáveis à view agregada e são declarados no aviso da página.
             """
         )
     dataframe_table(cohorts)
     download_csv(
         cohorts,
-        filename="cohorts_retencao_filtrados.csv",
+        filename="coortes_retencao_filtradas.csv",
         key="download_cohorts",
     )
 
@@ -1055,11 +1098,7 @@ def render_products(context: DashboardContext) -> None:
         no_data("As views de desempenho de produtos e categorias não estão disponíveis.")
         return
 
-    product_count = (
-        int(products[resolve_column(products, "product")].nunique())
-        if resolve_column(products, "product")
-        else len(products)
-    )
+    product_count = count_distinct(products, "product")
     product_source = products if context.has_relation("vw_product_performance") else categories
     finance = financial_metrics(product_source)
     revenue = finance.recognized_revenue
@@ -1070,13 +1109,20 @@ def render_products(context: DashboardContext) -> None:
         "orders",
     )
     kpis = _metric_columns(5)
-    kpis[0].metric("Produtos vendidos", format_number(product_count))
+    kpis[0].metric(metric_title("distinct_products_sold"), format_number(product_count))
     kpis[1].metric("Receita reconhecida", format_brl(revenue))
-    kpis[2].metric("Unidades", format_number(units))
-    kpis[3].metric("Margem reconhecida %", format_percent(finance.recognized_margin_rate))
+    kpis[2].metric(metric_title("units_sold"), format_number(units))
+    kpis[3].metric(
+        metric_title("recognized_margin_rate"),
+        format_percent(finance.recognized_margin_rate),
+    )
     kpis[4].metric(
         "Avaliação média",
         f"{format_number(review_score, decimals=2)} / 5",
+    )
+    st.caption(
+        "Produtos distintos contam product_id uma única vez; unidades vendidas "
+        "somam quantity nos itens de pedidos comerciais válidos."
     )
 
     left, right = st.columns([1.4, 1])
@@ -1234,10 +1280,14 @@ def render_regions_channels(context: DashboardContext) -> None:
         float(channel_revenue.iloc[0]["value"]) if not channel_revenue.empty else None
     )
     kpis = st.columns(4)
-    kpis[0].metric("Canais ativos", format_number(channel_count))
-    kpis[1].metric("Regiões atendidas", format_number(region_count))
-    kpis[2].metric("Canal líder", top_channel)
+    kpis[0].metric("Canais com pedidos criados", format_number(channel_count))
+    kpis[1].metric("Regiões com pedidos criados", format_number(region_count))
+    kpis[2].metric("Canal líder em receita reconhecida", top_channel)
     kpis[3].metric("Receita reconhecida do canal líder", format_brl(top_channel_revenue))
+    st.caption(
+        "Canais e regiões contam dimensões presentes em pedidos criados; a liderança "
+        "é determinada pela receita reconhecida de pedidos comerciais válidos."
+    )
 
     left, right = st.columns(2)
     with left:
@@ -1250,7 +1300,7 @@ def render_regions_channels(context: DashboardContext) -> None:
                     x="value",
                     y="dimension",
                     title="Receita reconhecida por canal",
-                    x_title="Receita",
+                    x_title="Receita reconhecida",
                     orientation="h",
                     money=True,
                 )
@@ -1271,7 +1321,7 @@ def render_regions_channels(context: DashboardContext) -> None:
                     x="value",
                     y="dimension",
                     title="Receita reconhecida por região",
-                    x_title="Receita",
+                    x_title="Receita reconhecida",
                     orientation="h",
                     money=True,
                 )
@@ -1294,8 +1344,9 @@ def render_operations(context: DashboardContext) -> None:
         "Prazo, atrasos, cancelamentos, devoluções, frete, vendedores e perdas no funil.",
     )
     sales = context.frame("vw_sales_overview")
-    delivery = context.frame("vw_delivery_performance")
-    cancellations = context.frame("vw_cancellation_analysis")
+    order_cycle = context.frame("vw_operational_funnel_orders")
+    delivery = order_cycle if context.has_relation("vw_operational_funnel_orders") else sales
+    cancellations = sales
     returns = context.frame("vw_return_analysis")
     sellers = context.frame("vw_seller_performance")
     funnel = _first_frame(
@@ -1343,13 +1394,23 @@ def render_operations(context: DashboardContext) -> None:
     returned_order_rate = safe_divide(float(returned_orders), float(valid_orders))
     refund_amount = total_metric(completed_returns, "refund")
     kpis = _metric_columns(7)
-    kpis[0].metric("Prazo médio", f"{format_number(delivery_days, decimals=1)} dias")
-    kpis[1].metric("Entregue no prazo", format_percent(on_time_rate))
-    kpis[2].metric("Atrasos", format_percent(late_rate))
-    kpis[3].metric("Cancelamentos", format_percent(cancellation_rate))
-    kpis[4].metric("Frete médio por pedido", format_brl(avg_freight))
-    kpis[5].metric("Pedidos devolvidos", format_percent(returned_order_rate))
-    kpis[6].metric("Valor reembolsado", format_brl(refund_amount))
+    kpis[0].metric(
+        "Prazo médio de entrega",
+        f"{format_number(delivery_days, decimals=1)} dias",
+    )
+    kpis[1].metric(metric_title("on_time_delivery_rate"), format_percent(on_time_rate))
+    kpis[2].metric(metric_title("late_delivery_rate"), format_percent(late_rate))
+    kpis[3].metric(metric_title("cancellation_rate"), format_percent(cancellation_rate))
+    kpis[4].metric("Frete médio por pedido entregue", format_brl(avg_freight))
+    kpis[5].metric(
+        metric_title("completed_return_order_rate"),
+        format_percent(returned_order_rate),
+    )
+    kpis[6].metric("Valor reembolsado em devoluções concluídas", format_brl(refund_amount))
+    st.caption(
+        "Taxas de prazo usam pedidos entregues; cancelamento usa todos os pedidos "
+        "criados; devolução usa pedidos comerciais válidos."
+    )
 
     left, right = st.columns(2)
     with left:
@@ -1405,7 +1466,6 @@ def render_operations(context: DashboardContext) -> None:
                     orientation="h",
                 )
             )
-
     section_header(
         FUNNEL_UNIVERSE_TITLE,
         FUNNEL_UNIVERSE_DESCRIPTION,
@@ -1517,7 +1577,7 @@ def render_operations(context: DashboardContext) -> None:
                     cancellation_data,
                     x="value",
                     y="dimension",
-                    title="Cancelamento por categoria",
+                    title="Taxa de cancelamento por categoria",
                     x_title="Taxa",
                     orientation="h",
                     percent=True,
@@ -1582,7 +1642,7 @@ def render_experience(context: DashboardContext) -> None:
         f"{format_number(overall.average_score, decimals=2)} / 5",
     )
     kpis[1].metric("Avaliações válidas", format_number(overall.review_count))
-    kpis[2].metric("Avaliações negativas", format_percent(overall.negative_rate))
+    kpis[2].metric(metric_title("negative_review_rate"), format_percent(overall.negative_rate))
     kpis[3].comparison_metric(
         title="Nota média com atraso",
         current_value=late.average_score,
@@ -1870,6 +1930,7 @@ def render_quality(context: DashboardContext) -> None:
             "Severidade",
             sorted(rules["severity"].dropna().astype(str).unique()),
             key="quality_severity_filter",
+            format_func=lambda value: str(localize_value(value)),
         )
         entities = fifth.multiselect(
             "Entidade",
@@ -1885,6 +1946,7 @@ def render_quality(context: DashboardContext) -> None:
             "Status",
             sorted(rules["status"].dropna().astype(str).unique()),
             key="quality_status_filter",
+            format_func=lambda value: str(localize_value(value)),
         )
 
     selected_runs = (
@@ -2030,58 +2092,88 @@ def render_quality(context: DashboardContext) -> None:
             plot(figure)
 
     section_header(
-        "Histórico das execuções filtradas",
-        "Barras discretas evitam sugerir continuidade entre execuções independentes.",
+        "Histórico de execuções",
+        "Eventos discretos no grão de execução, separados dos cards do recorte atual.",
     )
-    history = quality_history(filtered_rules, filtered_occurrences)
+    canonical_history = context.frame("vw_data_quality_run_summary")
+    try:
+        history_scope = prepare_quality_history(canonical_history)
+    except HistoryDataError as exc:
+        st.error(f"O histórico de qualidade viola o grão por execução: {exc}")
+        history_scope = prepare_quality_history(pd.DataFrame())
+    history = history_scope.frame
     if history.empty:
-        no_data("Não há execuções para os filtros selecionados.")
+        no_data("Não há histórico de execuções de qualidade.")
     else:
-        history = history.tail(12).copy()
-        history["execution"] = (
-            history["executed_at"].dt.strftime("%d/%m/%Y %H:%M")
-            + " · "
-            + history["run_id"].astype(str).str[-8:]
+        st.caption(
+            f"Exibindo {format_number(history_scope.displayed_runs)} das "
+            f"{format_number(history_scope.total_runs)} execuções mais recentes "
+            f"(limite configurado: {HISTORY_DISPLAY_LIMIT})."
         )
-        history_left, history_right = st.columns(2)
-        with history_left:
-            history_long = history.melt(
-                id_vars=["execution", "run_id"],
-                value_vars=[
-                    "occurrences",
-                    "unique_affected_records",
-                    "quarantined_records",
-                ],
+        tooltip = quality_tooltip_frame(history).to_numpy()
+        history_columns = st.columns(3)
+        with history_columns[0]:
+            figure = go.Figure(
+                go.Bar(
+                    x=history["axis_label"],
+                    y=history["occurrences"],
+                    customdata=tooltip,
+                    marker_color=COLORS["blue"],
+                    hovertemplate=(
+                        "Execução: %{customdata[0]}<br>"
+                        "Início: %{customdata[1]}<br>"
+                        "Regras executadas: %{customdata[3]}<br>"
+                        "Regras reprovadas: %{customdata[4]}<br>"
+                        "Ocorrências: %{customdata[5]}<br>"
+                        "Registros afetados: %{customdata[6]}<br>"
+                        "Quarentenas: %{customdata[7]}<br>"
+                        "Taxa de aprovação: %{customdata[8]}<br>"
+                        "Status: %{customdata[2]}<extra></extra>"
+                    ),
+                )
+            )
+            plot(style_figure(figure, title="Ocorrências por execução"))
+        with history_columns[1]:
+            affected = history.melt(
+                id_vars=["axis_label"],
+                value_vars=["unique_affected_records", "quarantined_records"],
                 var_name="metric",
                 value_name="value",
             )
-            history_labels = {
-                "occurrences": "Ocorrências",
-                "unique_affected_records": "Registros únicos afetados",
-                "quarantined_records": "Quarentenas",
-            }
-            history_long["metric"] = history_long["metric"].map(history_labels)
+            affected["metric"] = affected["metric"].map(
+                {
+                    "unique_affected_records": "Registros únicos afetados",
+                    "quarantined_records": "Registros em quarentena",
+                }
+            )
             plot(
                 bar_figure(
-                    history_long,
-                    x="execution",
+                    affected,
+                    x="axis_label",
                     y="value",
                     color="metric",
-                    title="Ocorrências, registros e quarentenas por execução",
-                    y_title="Quantidade",
+                    title="Registros afetados e quarentenas",
+                    y_title="Registros",
                 )
             )
-        with history_right:
-            plot(
-                bar_figure(
-                    history,
-                    x="execution",
-                    y="rule_approval_rate",
-                    title="Taxa de regras aprovadas por execução",
-                    y_title="Taxa de aprovação",
-                    percent=True,
+        with history_columns[2]:
+            figure = go.Figure(
+                go.Bar(
+                    x=history["axis_label"],
+                    y=history["rule_approval_rate"],
+                    customdata=tooltip,
+                    marker_color=COLORS["teal"],
+                    hovertemplate=(
+                        "Execução: %{customdata[0]}<br>"
+                        "Início: %{customdata[1]}<br>"
+                        "Taxa de aprovação: %{customdata[8]}<br>"
+                        "Status: %{customdata[2]}<extra></extra>"
+                    ),
                 )
             )
+            figure = style_figure(figure, title="Taxa de regras aprovadas")
+            figure.update_yaxes(tickformat=".0%", range=[0, 1])
+            plot(figure)
 
     with st.expander("Reconciliação dos indicadores"):
         dataframe_table(quality_reconciliation(metrics, run_label=scope_label))
@@ -2133,6 +2225,15 @@ def render_pipeline(context: DashboardContext) -> None:
         return
 
     latest, latest_stages = _pipeline_run_details(context)
+    if not latest_stages.empty:
+        try:
+            latest_stages = validate_pipeline_stages(
+                latest_stages,
+                run_id=str(latest_stages["run_id"].iloc[0]),
+            )
+        except HistoryDataError as exc:
+            st.error(f"As etapas do Pipeline violam o grão esperado: {exc}")
+            latest_stages = pd.DataFrame()
     summary = latest if not latest.empty else latest_stages
     stage_details = latest_stages if not latest_stages.empty else latest
     started_column = resolve_column(summary, "started_at")
@@ -2153,8 +2254,6 @@ def render_pipeline(context: DashboardContext) -> None:
     processed = float(output_rows.max()) if output_rows.notna().any() else 0
     rejected_rows = numeric_series(summary, "rejected_records")
     rejected = float(rejected_rows.max()) if rejected_rows.notna().any() else 0
-    warning_rows = numeric_series(summary, "warnings")
-    warnings = float(warning_rows.max()) if warning_rows.notna().any() else 0
     stages = (
         int(stage_details[stage_column].nunique(dropna=True))
         if stage_column is not None
@@ -2163,14 +2262,15 @@ def render_pipeline(context: DashboardContext) -> None:
 
     kpis = _metric_columns(6)
     kpis[0].metric("Última execução", format_datetime(latest_started))
-    kpis[1].metric("Status", latest_status)
+    kpis[1].metric("Status", str(localize_value(latest_status)))
     kpis[2].metric("Duração", format_duration(duration))
     kpis[3].metric("Etapas", format_number(stages))
-    kpis[4].metric("Linhas processadas", format_number(processed))
-    kpis[5].metric(
-        "Rejeitadas",
-        format_number(rejected),
-        secondary=f"Alertas na execução: {format_number(warnings)}",
+    kpis[4].metric(metric_title("pipeline_raw_rows"), format_number(processed))
+    kpis[5].metric("Linhas rejeitadas", format_number(rejected))
+    st.caption(
+        "Linhas Raw processadas representam o volume físico de entrada da execução; "
+        "não são a soma dos volumes das etapas. Rejeitadas são linhas descartadas "
+        "ou encaminhadas à quarentena pelo pipeline."
     )
 
     duration_left, volume_right = st.columns(2)
@@ -2190,10 +2290,19 @@ def render_pipeline(context: DashboardContext) -> None:
                     x="value",
                     y="dimension",
                     title="Duração por etapa",
-                    x_title="Segundos",
+                    x_title="Duração (s)",
                     orientation="h",
                 )
             )
+            stage_seconds = numeric_series(latest_stages, "duration_seconds").sum(min_count=1)
+            if pd.notna(stage_seconds):
+                difference = duration - float(stage_seconds)
+                st.caption(
+                    f"Soma das etapas: {format_duration(stage_seconds)}. "
+                    f"Duração total: {format_duration(duration)}. "
+                    f"Diferença de orquestração/overhead: "
+                    f"{format_duration(max(difference, 0))}."
+                )
     with volume_right:
         if stage_column is None:
             no_data("O nome da etapa não está disponível.")
@@ -2226,38 +2335,57 @@ def render_pipeline(context: DashboardContext) -> None:
                         y_title="Linhas",
                     )
                 )
+                st.caption(
+                    "Linhas representam entradas, saídas ou rejeições próprias de cada etapa. "
+                    "Valores ausentes permanecem ausentes; não são convertidos em zero."
+                )
 
     section_header("Histórico de execuções")
-    run_column = resolve_column(history, "run_id")
-    duration_column = resolve_column(history, "duration_seconds")
-    if run_column is not None and duration_column is not None:
-        run_history = history.copy()
-        run_history["_duration"] = pd.to_numeric(run_history[duration_column], errors="coerce")
-        if started_column is not None and started_column in run_history.columns:
-            run_history["_started"] = pd.to_datetime(run_history[started_column], errors="coerce")
-        else:
-            history_started = resolve_column(run_history, "started_at")
-            run_history["_started"] = (
-                pd.to_datetime(run_history[history_started], errors="coerce")
-                if history_started
-                else pd.NaT
-            )
-        run_history = (
-            run_history.groupby(run_column, as_index=False)
-            .agg(period=("_started", "max"), value=("_duration", "sum"))
-            .sort_values("period")
-        )
-        plot(
-            line_figure(
-                run_history,
-                x="period",
-                y="value",
-                title="Duração total por execução",
-                y_title="Segundos",
-            )
-        )
+    try:
+        pipeline_scope = prepare_pipeline_history(history)
+    except HistoryDataError as exc:
+        st.error(f"O histórico do Pipeline viola o grão por execução: {exc}")
+        pipeline_scope = prepare_pipeline_history(pd.DataFrame())
+    run_history = pipeline_scope.frame
+    if run_history.empty:
+        no_data("Não há histórico de execuções do Pipeline.")
     else:
-        no_data("Identificador e duração são necessários para a série histórica.")
+        st.caption(
+            f"Exibindo {format_number(pipeline_scope.displayed_runs)} das "
+            f"{format_number(pipeline_scope.total_runs)} execuções mais recentes "
+            f"(limite configurado: {HISTORY_DISPLAY_LIMIT})."
+        )
+        run_history = run_history.copy()
+        run_history["processed_label"] = run_history["rows_processed"].map(format_number)
+        run_history["rejected_label"] = run_history["rows_rejected"].map(format_number)
+        run_history["stages_label"] = "Não disponível no histórico"
+        if not latest_stages.empty and not run_history.empty:
+            latest_run_id = str(latest_stages["run_id"].iloc[0])
+            run_history.loc[run_history["run_id"].astype(str).eq(latest_run_id), "stages_label"] = (
+                format_number(latest_stages["stage_name"].nunique())
+            )
+        customdata = pipeline_tooltip_frame(run_history).to_numpy()
+        figure = go.Figure(
+            go.Bar(
+                x=run_history["axis_label"],
+                y=run_history["duration_seconds"],
+                customdata=customdata,
+                marker_color=COLORS["blue"],
+                hovertemplate=(
+                    "Execução: %{customdata[0]}<br>"
+                    "Início: %{customdata[1]}<br>"
+                    "Duração: %{customdata[2]}<br>"
+                    "Status: %{customdata[3]}<br>"
+                    "Etapas: %{customdata[4]}<br>"
+                    "Linhas processadas: %{customdata[5]}<br>"
+                    "Rejeições: %{customdata[6]}<extra></extra>"
+                ),
+            )
+        )
+        figure = style_figure(figure, title="Duração total por execução")
+        figure.update_xaxes(title="Execução", type="category")
+        figure.update_yaxes(title="Duração (s)", rangemode="tozero")
+        plot(figure)
 
     section_header("Etapas da execução mais recente")
     dataframe_table(stage_details)
@@ -2272,7 +2400,7 @@ PAGE_RENDERERS: dict[str, Callable[[DashboardContext], None]] = {
     "Resumo executivo": render_executive,
     "Vendas": render_sales,
     "Clientes": render_customers,
-    "Cohorts e retenção": render_cohorts,
+    "Coortes e retenção": render_cohorts,
     "Produtos e categorias": render_products,
     "Regiões e canais": render_regions_channels,
     "Operações e entregas": render_operations,

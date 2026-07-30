@@ -43,6 +43,7 @@ PAGE_RELATIONS: dict[str, tuple[str, ...]] = {
         "vw_delivery_performance",
         "vw_cancellation_analysis",
         "vw_review_analysis",
+        "vw_customer_experience_reviews",
     ),
     "Vendas": (
         "vw_sales_overview",
@@ -54,7 +55,7 @@ PAGE_RELATIONS: dict[str, tuple[str, ...]] = {
         "vw_customer_retention",
         "vw_rfm_segments",
     ),
-    "Cohorts e retenção": ("vw_cohort_retention", "vw_customer_retention"),
+    "Coortes e retenção": ("vw_cohort_retention", "vw_customer_retention"),
     "Produtos e categorias": (
         "vw_product_performance",
         "vw_category_performance",
@@ -91,7 +92,7 @@ NAVIGATION_ICONS: dict[str, str] = {
     "Resumo executivo": "◉",
     "Vendas": "↗",
     "Clientes": "◎",
-    "Cohorts e retenção": "▦",
+    "Coortes e retenção": "▦",
     "Produtos e categorias": "◇",
     "Operações e entregas": "⇢",
     "Regiões e canais": "⌖",

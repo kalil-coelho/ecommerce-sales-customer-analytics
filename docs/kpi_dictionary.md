@@ -15,8 +15,8 @@
 - **Cliente novo no pedido:** `customer_order_type = 'new'`.
 - **Cliente recorrente no pedido:** `customer_order_type = 'recurring'`.
 - **Entrega no prazo:** `is_delivered AND is_on_time`.
-- **Mês incompleto:** `gold_cohort_retention.is_incomplete_month`; deve ser
-  sinalizado em comparações.
+- **Mês incompleto:** mês máximo cuja data máxima disponível não alcança o
+  último dia; `gold_cohort_retention.is_incomplete_month`.
 - **Semântica visual:** setas representam a direção matemática; cores representam
   a favorabilidade declarada em `dashboard/semantics.py`.
 - **Unidades de comparação:** variações relativas usam `%`; diferenças entre
@@ -40,10 +40,11 @@ responsável, vigência e população.
 | Margem bruta % | `SUM(margin_value) / NULLIF(SUM(net_revenue),0)` | período | proporção 0–1; não somar percentuais |
 | Lucro reconhecido | `SUM(recognized_margin_value)` | pedido; não cancelado | receita reconhecida menos custo reconhecido |
 | Margem reconhecida % | `SUM(recognized_margin_value) / NULLIF(SUM(recognized_revenue),0)` | período | proporção 0–1; denominador é receita reconhecida |
-| Taxa de devolução | pedidos com devolução concluída / pedidos válidos | período | mede incidência, não causalidade |
+| Taxa de pedidos com devolução concluída | pedidos distintos com devolução concluída / pedidos comerciais válidos | período | mede incidência; não conta solicitações ou itens como pedidos |
 | Taxa de reembolso | `SUM(refund_amount) / SUM(net_revenue)` | período | proporção da receita antes de devoluções |
 | Pedidos válidos | `COUNT(DISTINCT order_key)` | não cancelado | denominador do ticket |
-| Unidades | `SUM(total_quantity)` | não cancelado | quantidade, não linhas de item |
+| Produtos distintos vendidos | `COUNT(DISTINCT product_key)` | itens de pedidos não cancelados | variedade vendida, não quantidade |
+| Unidades vendidas | `SUM(total_quantity)` | não cancelado | quantidade, não linhas de item |
 | Ticket médio | `SUM(net_revenue) / COUNT(DISTINCT order_key)` | não cancelado | média ponderada por pedido |
 | Valor médio por unidade | `SUM(net_revenue) / SUM(total_quantity)` | não cancelado | não representa preço de SKU |
 | Crescimento mensal | `net_revenue / LAG(net_revenue) - 1` | `year_month` | proporção; primeiro mês é nulo |
@@ -69,7 +70,9 @@ responsável, vigência e população.
 | Receita por cliente | receita reconhecida / clientes ativos | período | não é previsão |
 | LTV histórico demonstrativo | `historical_ltv_demo` = soma histórica de `recognized_revenue` | cliente | truncado pela janela; sem CAC |
 | Segmento RFM | regra sobre `r_score`, `f_score`, `m_score` | cliente × `reference_date` | rótulos próprios do projeto |
+| Clientes em segmentos de atenção | clientes em Em risco, Hibernando, Perdidos ou Precisam de atenção | fotografia RFM | não altera a segmentação canônica |
 | Retenção mensal | `active_customers / cohort_size` | cohort × `cohort_index` | proporção 0–1 |
+| Retenção ponderada do último mês completo | `SUM(active_customers) / SUM(cohort_size)` | último `activity_month` completo; coortes M1+ | agrega numeradores e bases, sem média simples |
 | Retorno acumulado | `cumulative_returned_customers / cohort_size` | cohort × idade | clientes que retornaram ao menos uma vez |
 | Receita por cohort | `SUM(recognized_revenue)` | cohort × idade | influenciada pelo tamanho do cohort |
 
@@ -115,13 +118,13 @@ SUM(fact_returns.recognized_refund_amount)
 | KPI | Fórmula no modelo | Grão/filtro | Interpretação e limitação |
 |---|---|---|---|
 | Prazo médio de entrega | `AVG(delivery_days)` | entregues | complementar com mediana/P90 |
-| Entregue no prazo | `AVG(is_on_time)` | entregues | proporção 0–1 |
-| Entregue atrasado | `AVG(is_late)` | entregues | complemento da taxa no prazo |
+| Taxa de entregas no prazo | `AVG(is_on_time)` | pedidos entregues com SLA calculável | proporção 0–1 |
+| Taxa de entregas atrasadas | `AVG(is_late)` | pedidos entregues com SLA calculável | complemento da taxa no prazo |
 | Atraso médio mensal | `AVG(delay_days)` | pedidos válidos com valor disponível | inclui zero para entrega no prazo |
 | Atraso médio entre atrasados | `AVG(delay_days) FILTER (WHERE is_late)` | somente atrasados | mede intensidade do atraso |
-| Cancelamento | cancelados / pedidos criados | data de compra | proporção 0–1 |
+| Taxa de cancelamento | pedidos cancelados / todos os pedidos criados | data de compra | proporção 0–1 |
 | Pedidos pendentes | status aprovado, processamento ou enviado | fotografia | janela recente naturalmente concentra pendências |
-| Frete médio do snapshot | `AVG(freight_value)` | todos os pedidos criados | frete cobrado, não custo logístico |
+| Frete médio por pedido entregue | `SUM(freight_value) / pedidos entregues` | pedidos entregues | frete cobrado, não custo logístico |
 | Frete/receita mensal | `SUM(freight_value) / SUM(net_revenue)` | pedidos válidos | proporção 0–1 |
 | Conversão entre etapas | `stage_count / previous_stage_count` | mês × categoria × geografia × etapa | proporção 0–1 |
 | Perda por etapa | `previous_stage_count - stage_count` | mesmo recorte | não implica perda financeira |
@@ -157,7 +160,7 @@ líquido, com desempate determinístico por chave.
 | Eventos de quarentena | `COUNT(*)` | última execução | pode haver mais de um motivo por chave |
 | Chaves distintas rejeitadas | `COUNT(DISTINCT source_table || record_key)` | última execução | não é igual, necessariamente, à queda Raw→Silver |
 | Duração | `duration_seconds` | execução | depende de hardware e cache |
-| Linhas processadas | `rows_processed` | execução | soma dos grãos Raw, útil para observabilidade |
+| Linhas Raw processadas | `rows_processed` | execução | volume físico de entrada Raw; não soma volumes entre etapas |
 | Histórico | `fact_pipeline_runs` | execução | comparar volumes/configurações equivalentes |
 
 O XLSX e `data_quality_results.csv` preservam uma fotografia coerente da última

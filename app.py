@@ -28,12 +28,18 @@ from ecommerce_analytics.dashboard.data import (  # noqa: E402
     read_relation,
 )
 from ecommerce_analytics.dashboard.filtering import (  # noqa: E402
+    FILTER_LABELS,
     build_seller_identity,
     collect_filter_options,
     filter_frames,
     period_bounds,
+    previous_period_filters,
+    unapplied_filters_by_relation,
 )
-from ecommerce_analytics.dashboard.formatting import format_date  # noqa: E402
+from ecommerce_analytics.dashboard.formatting import (  # noqa: E402
+    format_date,
+    localize_value,
+)
 from ecommerce_analytics.dashboard.models import (  # noqa: E402
     GlobalFilters,
     SellerIdentity,
@@ -141,6 +147,7 @@ def _multiselect(
         placeholder="Todos",
         key=key,
         help=help_text,
+        format_func=lambda value: str(localize_value(value)),
     )
     return tuple(str(value) for value in values)
 
@@ -164,7 +171,7 @@ def _date_filter(
         max_value=maximum,
         format="DD/MM/YYYY",
         key="filter_period",
-        help="Aplicado somente às views que possuem data ou mês de referência.",
+        help="Usa a data de compra nas páginas comerciais; fontes incompatíveis são declaradas.",
     )
     if isinstance(selection, (tuple, list)):
         if len(selection) == 2:
@@ -191,7 +198,7 @@ def _render_sidebar(
         ],
         "Clientes": [
             ("Clientes", "Clientes", "👥", "clientes"),
-            ("Cohorts e retenção", "Coortes", "🔁", "coortes"),
+            ("Coortes e retenção", "Coortes", "🔁", "coortes"),
             ("Experiência do cliente", "Experiência", "⭐", "experiencia"),
         ],
         "Operações": [
@@ -297,8 +304,8 @@ def _render_sidebar(
     updated_at = pd.Timestamp(fingerprint[0], unit="ns")
     st.sidebar.caption(f"Banco atualizado em {format_date(updated_at)} · leitura somente leitura")
     st.sidebar.caption(
-        "Filtros são aplicados quando a dimensão existe na view. "
-        "Agregados sem período permanecem no escopo completo."
+        "A compatibilidade é validada por fonte. Seleções não aplicáveis são "
+        "identificadas explicitamente na página."
     )
     return page, filters, seller_identity
 
@@ -415,6 +422,23 @@ def main() -> None:
         filters,
         seller_identity=seller_identity,
     )
+    previous_filtered = filter_frames(
+        frames,
+        previous_period_filters(filters),
+        seller_identity=seller_identity,
+    )
+    incompatible = unapplied_filters_by_relation(filtered, PAGE_RELATIONS[page])
+    if incompatible:
+        details = "; ".join(
+            f"{relation}: {', '.join(FILTER_LABELS.get(name, name) for name in names)}"
+            for relation, names in sorted(incompatible.items())
+        )
+        st.warning(
+            "Filtros selecionados não são aplicáveis a todas as fontes desta página. "
+            "Os componentes dessas fontes permanecem no universo próprio e estão "
+            f"declarados aqui — {details}.",
+            icon="⚠️",
+        )
 
     expected_for_page = PAGE_RELATIONS[page]
     missing = [
@@ -439,6 +463,7 @@ def main() -> None:
     context = DashboardContext(
         frames=filtered,
         available_relations=available,
+        previous_frames=previous_filtered,
         filters=filters,
         updated_at=pd.Timestamp(fingerprint[0], unit="ns"),
     )
@@ -461,7 +486,7 @@ def main() -> None:
     st.divider()
     st.caption(
         "Fonte: DuckDB local · views Gold · dados sintéticos determinísticos · "
-        "métricas sujeitas aos filtros e à disponibilidade de dimensões."
+        "métricas filtradas por dimensões compatíveis; incompatibilidades são declaradas."
     )
 
 

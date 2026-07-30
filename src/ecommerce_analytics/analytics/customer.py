@@ -135,10 +135,11 @@ def build_customer_summary(
 
 
 def build_cohort_retention(fact_orders: pd.DataFrame) -> pd.DataFrame:
-    """Retenção mensal: cliente ativo quando compra novamente no mês."""
+    """Retenção mensal em grade observável, sem confundir zero com mês futuro."""
     valid = fact_orders.loc[~fact_orders["is_canceled"]].copy()
     if valid.empty:
         return pd.DataFrame()
+    valid = valid.drop_duplicates(subset=["order_id"], keep="first")
     revenue_column = "recognized_revenue" if "recognized_revenue" in valid else "net_revenue"
     valid["activity_month"] = valid["purchase_timestamp"].dt.to_period("M").dt.to_timestamp()
     first_month = valid.groupby("customer_key")["activity_month"].min()
@@ -151,11 +152,33 @@ def build_cohort_retention(fact_orders: pd.DataFrame) -> pd.DataFrame:
     cohort_size = (
         valid.loc[valid["cohort_index"].eq(0)].groupby("cohort_month")["customer_key"].nunique()
     )
-    grouped = valid.groupby(["cohort_month", "cohort_index"], as_index=False).agg(
+    observed = valid.groupby(["cohort_month", "cohort_index"], as_index=False).agg(
         active_customers=("customer_key", "nunique"),
         cohort_revenue=(revenue_column, "sum"),
         cohort_orders=("order_id", "nunique"),
     )
+    latest_timestamp = valid["purchase_timestamp"].max()
+    latest_month = latest_timestamp.to_period("M").to_timestamp()
+    grid_rows = [
+        {"cohort_month": cohort_month, "cohort_index": cohort_index}
+        for cohort_month in cohort_size.index
+        for cohort_index in range(
+            (latest_month.year - cohort_month.year) * 12
+            + latest_month.month
+            - cohort_month.month
+            + 1
+        )
+    ]
+    grouped = pd.DataFrame(grid_rows).merge(
+        observed,
+        on=["cohort_month", "cohort_index"],
+        how="left",
+        validate="one_to_one",
+    )
+    grouped[["active_customers", "cohort_orders"]] = (
+        grouped[["active_customers", "cohort_orders"]].fillna(0).astype(int)
+    )
+    grouped["cohort_revenue"] = grouped["cohort_revenue"].fillna(0.0)
     grouped["cohort_size"] = grouped["cohort_month"].map(cohort_size).astype(int)
     grouped["retention_rate"] = grouped["active_customers"] / grouped["cohort_size"]
     ever_returned = (
@@ -181,7 +204,6 @@ def build_cohort_retention(fact_orders: pd.DataFrame) -> pd.DataFrame:
     grouped["cumulative_return_rate"] = (
         grouped["cumulative_returned_customers"] / grouped["cohort_size"]
     )
-    latest_month = valid["activity_month"].max()
     observed_month = pd.Series(
         [
             cohort_month + pd.DateOffset(months=int(cohort_index))
@@ -191,7 +213,12 @@ def build_cohort_retention(fact_orders: pd.DataFrame) -> pd.DataFrame:
         ],
         index=grouped.index,
     )
-    grouped["is_incomplete_month"] = observed_month.ge(latest_month)
+    latest_month_is_complete = latest_timestamp.normalize() == (
+        latest_timestamp.normalize() + pd.offsets.MonthEnd(0)
+    )
+    grouped["is_incomplete_month"] = observed_month.eq(latest_month) & (
+        not latest_month_is_complete
+    )
     return grouped.sort_values(["cohort_month", "cohort_index"]).reset_index(drop=True)
 
 

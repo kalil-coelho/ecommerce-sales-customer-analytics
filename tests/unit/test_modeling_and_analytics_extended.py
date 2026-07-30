@@ -331,9 +331,9 @@ def test_cohort_retention_excludes_canceled_acquisition(star_model) -> None:
         pd.Timestamp("2025-03-01"),
     }
     january = cohorts.loc[cohorts["cohort_month"].eq(pd.Timestamp("2025-01-01"))]
-    assert january["cohort_index"].tolist() == [0, 1]
-    assert january["retention_rate"].tolist() == [1.0, 1.0]
-    assert january["cumulative_returned_customers"].tolist() == [0, 1]
+    assert january["cohort_index"].tolist() == [0, 1, 2]
+    assert january["retention_rate"].tolist() == [1.0, 1.0, 0.0]
+    assert january["cumulative_returned_customers"].tolist() == [0, 1, 1]
 
 
 def test_cohort_marks_latest_observation_as_incomplete(star_model) -> None:

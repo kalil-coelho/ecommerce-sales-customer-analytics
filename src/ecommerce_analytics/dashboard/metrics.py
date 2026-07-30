@@ -81,6 +81,15 @@ def count_customers(frame: pd.DataFrame) -> int:
     return 0
 
 
+def count_distinct(frame: pd.DataFrame, logical_name: str) -> int:
+    """Conta entidades distintas pela coluna canônica disponível."""
+
+    column = resolve_column(frame, logical_name)
+    if column is None or frame.empty:
+        return 0
+    return int(frame[column].nunique(dropna=True))
+
+
 def ticket_metric(frame: pd.DataFrame) -> float | None:
     """Calcula ticket pela razão receita/pedidos, com fallback explícito."""
 

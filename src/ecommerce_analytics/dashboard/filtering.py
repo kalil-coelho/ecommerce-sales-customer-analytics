@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -18,6 +18,18 @@ from ecommerce_analytics.dashboard.models import (
 )
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+FILTER_LABELS: dict[str, str] = {
+    "period": "Período",
+    "state": "Estado (UF)",
+    "region": "Região",
+    "category": "Categoria",
+    "subcategory": "Subcategoria",
+    "seller": "Vendedor",
+    "status": "Status do pedido",
+    "rfm_segment": "Segmento RFM",
+    "payment_type": "Tipo de pagamento",
+    "sales_channel": "Canal de venda",
+}
 
 
 def _normalise_name(value: object) -> str:
@@ -256,18 +268,32 @@ def apply_global_filters(
     *,
     seller_identity: SellerIdentity | None = None,
 ) -> pd.DataFrame:
-    """Aplica somente filtros cujas dimensões estejam presentes na relação."""
-
-    if frame.empty:
-        return frame.copy()
+    """Aplica dimensões compatíveis e registra explicitamente as incompatíveis."""
 
     mask = pd.Series(True, index=frame.index, dtype=bool)
+    unapplied: list[str] = []
     period = _period_series(frame)
-    if not period.empty and period.notna().any():
-        if filters.start_date is not None:
-            mask &= period.dt.date >= filters.start_date
-        if filters.end_date is not None:
-            mask &= period.dt.date <= filters.end_date
+    period_available = any(
+        resolve_column(frame, logical_name) is not None for logical_name in ("date", "month")
+    )
+    if period_available:
+        cohort_month_grain = (
+            resolve_column(frame, "activity_month") is not None
+            and resolve_column(frame, "cohort_month") is not None
+        )
+        if cohort_month_grain:
+            period_month = period.dt.to_period("M")
+            if filters.start_date is not None:
+                mask &= period_month >= pd.Timestamp(filters.start_date).to_period("M")
+            if filters.end_date is not None:
+                mask &= period_month <= pd.Timestamp(filters.end_date).to_period("M")
+        else:
+            if filters.start_date is not None:
+                mask &= period.dt.date >= filters.start_date
+            if filters.end_date is not None:
+                mask &= period.dt.date <= filters.end_date
+    elif filters.start_date is not None or filters.end_date is not None:
+        unapplied.append("period")
 
     dimension_filters: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         (("state", "region"), filters.geography),
@@ -286,6 +312,8 @@ def apply_global_filters(
         available = any(resolve_column(frame, name) is not None for name in logical_names)
         if available:
             mask &= _matches_any(frame, logical_names, selected)
+        else:
+            unapplied.append(logical_names[-1])
 
     if filters.sellers:
         seller_available = any(
@@ -293,8 +321,65 @@ def apply_global_filters(
         )
         if seller_available:
             mask &= _seller_mask(frame, filters.sellers, seller_identity)
+        else:
+            unapplied.append("seller")
 
-    return frame.loc[mask].copy()
+    result = frame.loc[mask].copy()
+    result.attrs["unapplied_filters"] = tuple(dict.fromkeys(unapplied))
+    return result
+
+
+def selected_filter_names(filters: GlobalFilters) -> tuple[str, ...]:
+    """Retorna os nomes lógicos de todas as seleções ativas."""
+
+    selected = (
+        ("period", filters.start_date is not None or filters.end_date is not None),
+        ("state", bool(filters.states or filters.geography)),
+        ("region", bool(filters.regions)),
+        ("category", bool(filters.categories)),
+        ("subcategory", bool(filters.subcategories)),
+        ("seller", bool(filters.sellers)),
+        ("status", bool(filters.statuses)),
+        ("rfm_segment", bool(filters.rfm_segments)),
+        ("payment_type", bool(filters.payment_types)),
+        ("sales_channel", bool(filters.sales_channels)),
+    )
+    return tuple(name for name, active in selected if active)
+
+
+def previous_period_filters(filters: GlobalFilters) -> GlobalFilters:
+    """Desloca apenas o período e preserva todas as seleções dimensionais."""
+
+    if filters.start_date is None or filters.end_date is None:
+        return filters
+    start = pd.Timestamp(filters.start_date)
+    end = pd.Timestamp(filters.end_date)
+    full_calendar_month = start.day == 1 and end == (start + pd.offsets.MonthEnd(0))
+    if full_calendar_month:
+        previous_start = start - pd.offsets.MonthBegin(1)
+        previous_end = previous_start + pd.offsets.MonthEnd(0)
+    else:
+        duration = end - start
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - duration
+    return replace(
+        filters,
+        start_date=previous_start.date(),
+        end_date=previous_end.date(),
+    )
+
+
+def unapplied_filters_by_relation(
+    frames: Mapping[str, pd.DataFrame],
+    relations: Iterable[str],
+) -> dict[str, tuple[str, ...]]:
+    """Expõe incompatibilidades registradas para impedir filtros silenciosos."""
+
+    return {
+        relation: tuple(frames[relation].attrs.get("unapplied_filters", ()))
+        for relation in relations
+        if relation in frames and frames[relation].attrs.get("unapplied_filters")
+    }
 
 
 def filter_frames(
@@ -306,20 +391,26 @@ def filter_frames(
     """Aplica o mesmo contrato de filtros a um conjunto nomeado de relações."""
 
     result: dict[str, pd.DataFrame] = {}
+    technical_relations = {
+        "vw_data_quality_summary",
+        "vw_data_quality_occurrences",
+        "vw_data_quality_run_summary",
+        "fact_data_quality",
+        "fact_data_quality_occurrences",
+        "quarantine",
+        "vw_pipeline_history",
+        "gold_pipeline_stages",
+    }
     for relation, frame in frames.items():
-        relation_filters = filters
-        if relation in {
-            "vw_data_quality_summary",
-            "fact_data_quality",
-            "quarantine",
-            "vw_pipeline_history",
-            "gold_pipeline_stages",
-        }:
-            # `status` nessas views descreve a execução técnica, não o pedido.
-            relation_filters = replace(filters, statuses=())
-        result[relation] = apply_global_filters(
-            frame,
-            relation_filters,
-            seller_identity=seller_identity,
-        )
+        if relation in technical_relations:
+            # As páginas técnicas possuem contrato temporal e filtros locais próprios.
+            technical = frame.copy()
+            technical.attrs["unapplied_filters"] = selected_filter_names(filters)
+            result[relation] = technical
+        else:
+            result[relation] = apply_global_filters(
+                frame,
+                filters,
+                seller_identity=seller_identity,
+            )
     return result

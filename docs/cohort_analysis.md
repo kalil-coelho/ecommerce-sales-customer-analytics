@@ -48,7 +48,7 @@ Grão: uma combinação observada de `cohort_month` e `cohort_index`.
 | `cohort_month` | primeiro mês de compra válida |
 | `cohort_index` | idade mensal; aquisição = 0 |
 | `active_customers` | clientes ativos nessa idade |
-| `cohort_revenue` | receita líquida dos pedidos válidos nessa idade |
+| `cohort_revenue` | receita reconhecida dos pedidos válidos nessa idade |
 | `cohort_orders` | pedidos válidos distintos |
 | `cohort_size` | tamanho original do cohort |
 | `retention_rate` | ativos/tamanho; escala 0–1 |
@@ -65,9 +65,10 @@ Linhas representam `cohort_month` e colunas representam `cohort_index`.
 Ausência significa idade ainda não observável, não retenção zero. A célula deve
 ser formatada como percentual; por exemplo, `0.127` equivale a `12,7%`.
 
-O mês máximo existente recebe `is_incomplete_month = true`. Na demonstração
-oficial, todos os cohorts que alcançam esse mês possuem uma célula marcada.
-Compare cohorts apenas na mesma idade e, de preferência, em meses completos.
+O mês máximo recebe `is_incomplete_month = true` somente quando a data máxima
+disponível não alcança o último dia desse mês. Na demonstração oficial, a janela
+termina em 30/06/2025 e junho é completo. Meses observáveis sem compra são
+materializados com zero; idades futuras permanecem ausentes.
 
 ## Retenção mensal versus acumulada
 
@@ -98,6 +99,8 @@ sobre `cohort_revenue`, mas não é uma coluna persistida na Gold atual.
 - Uma compra basta para classificar atividade mensal.
 - Clientes que compraram antes da janela são tratados conforme o primeiro evento
   observável.
+- O período do dashboard restringe meses de atividade e não recalcula
+  `cohort_month`; filtros incompatíveis com o agregado são declarados.
 - Não há campanha, canal de exposição ou grupo de controle.
 - Cohorts recentes possuem menos idades comparáveis.
 - Associação entre cohort e comportamento não demonstra causalidade.

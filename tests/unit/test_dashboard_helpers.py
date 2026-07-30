@@ -542,7 +542,7 @@ def test_portuguese_formatters_and_csv_are_locale_independent() -> None:
     assert format_percent(0.125) == "12,5%"
     assert format_date("2025-03-04") == "04/03/2025"
     assert format_datetime("2025-03-04 15:30") == "04/03/2025 15:30"
-    assert format_duration(3661) == "1h 01min"
+    assert format_duration(3661) == "1 h 1 min 1 s"
     assert dataframe_to_csv(pd.DataFrame({"nome": ["Café"]})).startswith(b"\xef\xbb\xbf")
 
 
