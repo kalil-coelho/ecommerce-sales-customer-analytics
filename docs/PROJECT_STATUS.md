@@ -1,6 +1,17 @@
 # Status do projeto
 
-Última auditoria e retomada: **2026-07-28**.
+Última regressão funcional: **2026-07-30**.
+
+## Estado atual validado
+
+A regressão final em workspace isolado confirmou 31 tabelas e 21 views SQL,
+totalizando 52 relações DuckDB; 34 consultas oficiais; notebook com 20 células
+(13 de código); 350 testes e 85,57% de cobertura. O run temporário
+`RUN_20260730T165111_AEAC992C` reproduziu todos os totais de negócio da execução
+oficial. Evidências completas: `docs/FINAL_REGRESSION_AUDIT.md`.
+
+Os números abaixo descrevem a retomada de 28/07 e devem ser lidos como registro
+histórico, não como inventário atual.
 
 ## Semântica visual auditada
 

@@ -73,6 +73,12 @@ from ecommerce_analytics.dashboard.metrics import (
     time_series,
     total_metric,
 )
+from ecommerce_analytics.dashboard.pipeline_page import (
+    PipelinePageDataError,
+    optional_numeric_value,
+    pipeline_timing,
+    select_current_pipeline_run,
+)
 from ecommerce_analytics.dashboard.quality import (
     filter_quality_frames,
     quality_metrics,
@@ -757,13 +763,18 @@ def render_sales(context: DashboardContext) -> None:
             )
         )
 
-    section_header("Detalhe de vendas")
+    section_header(
+        "Pedidos criados",
+        "Uma linha por pedido criado. Pedidos cancelados permanecem para análise "
+        "operacional, com receita reconhecida igual a zero.",
+    )
     detail = sales if context.has_relation("vw_sales_overview") else monthly
     dataframe_table(detail)
     download_csv(
         detail,
         filename="vendas_filtradas.csv",
         key="download_sales",
+        label="Baixar pedidos criados filtrados (.csv)",
     )
 
 
@@ -928,6 +939,7 @@ def render_customers(context: DashboardContext) -> None:
         filename="segmentacao_rfm_filtrada.csv",
         key="download_customers",
         label="Baixar segmentação filtrada (.csv)",
+        exclude_columns=("customer_key",),
     )
 
 
@@ -1246,6 +1258,8 @@ def render_products(context: DashboardContext) -> None:
         product_source,
         filename="produtos_categorias_filtrados.csv",
         key="download_products",
+        label="Baixar desempenho completo de produtos (.csv)",
+        exclude_columns=("product_key", "category_key"),
     )
 
 
@@ -1616,6 +1630,8 @@ def render_operations(context: DashboardContext) -> None:
         (delivery_source if not delivery_source.empty else sellers),
         filename="operacoes_entregas_filtradas.csv",
         key="download_operations",
+        label="Baixar detalhe filtrado de entregas (.csv)",
+        exclude_columns=("order_key", "customer_key", "seller_key"),
     )
 
 
@@ -1777,6 +1793,7 @@ def render_experience(context: DashboardContext) -> None:
         source,
         filename="experiencia_cliente_filtrada.csv",
         key="download_experience",
+        exclude_columns=("review_key",),
     )
 
 
@@ -1864,20 +1881,11 @@ def _pipeline_run_details(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Combina o resumo histórico com as etapas Gold do mesmo run."""
 
-    history = context.frame("vw_pipeline_history")
-    latest_history = last_run_frame(history)
-    run_column = resolve_column(latest_history, "run_id")
-    latest_run = (
-        latest_history.loc[latest_history[run_column].notna(), run_column].iloc[-1]
-        if run_column is not None and latest_history[run_column].notna().any()
-        else None
+    current = select_current_pipeline_run(
+        context.frame("vw_pipeline_history"),
+        context.frame("gold_pipeline_stages"),
     )
-
-    all_stages = context.frame("gold_pipeline_stages")
-    latest_stages = _frame_for_run(all_stages, latest_run)
-    if latest_stages.empty and not all_stages.empty:
-        latest_stages = last_run_frame(all_stages)
-    return latest_history, latest_stages
+    return current.summary, current.stages
 
 
 def render_quality(context: DashboardContext) -> None:
@@ -2224,7 +2232,11 @@ def render_pipeline(context: DashboardContext) -> None:
         no_data("O histórico do pipeline ainda não está disponível.")
         return
 
-    latest, latest_stages = _pipeline_run_details(context)
+    try:
+        latest, latest_stages = _pipeline_run_details(context)
+    except PipelinePageDataError as exc:
+        st.error(f"A execução atual do Pipeline viola o contrato: {exc}")
+        return
     if not latest_stages.empty:
         try:
             latest_stages = validate_pipeline_stages(
@@ -2234,8 +2246,15 @@ def render_pipeline(context: DashboardContext) -> None:
         except HistoryDataError as exc:
             st.error(f"As etapas do Pipeline violam o grão esperado: {exc}")
             latest_stages = pd.DataFrame()
-    summary = latest if not latest.empty else latest_stages
-    stage_details = latest_stages if not latest_stages.empty else latest
+    summary = latest
+    stage_details = latest_stages
+    run_column = resolve_column(stage_details if latest.empty else latest, "run_id")
+    current_run_id = (
+        str((stage_details if latest.empty else latest)[run_column].dropna().iloc[0])
+        if run_column is not None
+        and (stage_details if latest.empty else latest)[run_column].notna().any()
+        else None
+    )
     started_column = resolve_column(summary, "started_at")
     status_column = resolve_column(summary, "pipeline_status")
     stage_column = resolve_column(stage_details, "pipeline_stage")
@@ -2249,11 +2268,15 @@ def render_pipeline(context: DashboardContext) -> None:
         if status_column is not None and summary[status_column].notna().any()
         else "Não informado"
     )
-    duration = total_metric(summary, "duration_seconds")
-    output_rows = numeric_series(summary, "output_rows")
-    processed = float(output_rows.max()) if output_rows.notna().any() else 0
-    rejected_rows = numeric_series(summary, "rejected_records")
-    rejected = float(rejected_rows.max()) if rejected_rows.notna().any() else 0
+    timing = pipeline_timing(summary, latest_stages)
+    processed_column = resolve_column(summary, "output_rows")
+    rejected_column = resolve_column(summary, "rejected_records")
+    processed = (
+        optional_numeric_value(summary, processed_column) if processed_column is not None else None
+    )
+    rejected = (
+        optional_numeric_value(summary, rejected_column) if rejected_column is not None else None
+    )
     stages = (
         int(stage_details[stage_column].nunique(dropna=True))
         if stage_column is not None
@@ -2263,20 +2286,24 @@ def render_pipeline(context: DashboardContext) -> None:
     kpis = _metric_columns(6)
     kpis[0].metric("Última execução", format_datetime(latest_started))
     kpis[1].metric("Status", str(localize_value(latest_status)))
-    kpis[2].metric("Duração", format_duration(duration))
+    kpis[2].metric("Duração", format_duration(timing.total_seconds))
     kpis[3].metric("Etapas", format_number(stages))
     kpis[4].metric(metric_title("pipeline_raw_rows"), format_number(processed))
     kpis[5].metric("Linhas rejeitadas", format_number(rejected))
     st.caption(
+        f"Run atual: {current_run_id or '—'}. "
         "Linhas Raw processadas representam o volume físico de entrada da execução; "
-        "não são a soma dos volumes das etapas. Rejeitadas são linhas descartadas "
-        "ou encaminhadas à quarentena pelo pipeline."
+        "não são a soma dos volumes das etapas. Rejeitadas são linhas encaminhadas "
+        "à quarentena pelo pipeline."
     )
 
     duration_left, volume_right = st.columns(2)
     with duration_left:
+        display_stages = stage_details.copy()
+        if stage_column is not None:
+            display_stages[stage_column] = display_stages[stage_column].map(localize_value)
         duration_data = grouped_metric(
-            stage_details,
+            display_stages,
             "pipeline_stage",
             "duration_seconds",
             aggregation="sum",
@@ -2294,14 +2321,17 @@ def render_pipeline(context: DashboardContext) -> None:
                     orientation="h",
                 )
             )
-            stage_seconds = numeric_series(latest_stages, "duration_seconds").sum(min_count=1)
-            if pd.notna(stage_seconds):
-                difference = duration - float(stage_seconds)
+            if timing.overhead_seconds is not None and timing.overhead_seconds < 0:
+                st.error(
+                    "A soma das etapas excede a duração total da execução; "
+                    "revise os timestamps ou a sobreposição entre etapas."
+                )
+            elif timing.stage_seconds is not None and timing.overhead_seconds is not None:
                 st.caption(
-                    f"Soma das etapas: {format_duration(stage_seconds)}. "
-                    f"Duração total: {format_duration(duration)}. "
+                    f"Soma das etapas: {format_duration(timing.stage_seconds)}. "
+                    f"Duração total: {format_duration(timing.total_seconds)}. "
                     f"Diferença de orquestração/overhead: "
-                    f"{format_duration(max(difference, 0))}."
+                    f"{format_duration(timing.overhead_seconds)}."
                 )
     with volume_right:
         if stage_column is None:
@@ -2310,13 +2340,13 @@ def render_pipeline(context: DashboardContext) -> None:
             volume_parts: list[pd.DataFrame] = []
             for logical_name, label in (
                 ("input_rows", "Lidas"),
-                ("output_rows", "Processadas"),
+                ("output_rows", "Volume reportado"),
                 ("rejected_records", "Rejeitadas"),
             ):
                 metric_column = resolve_column(stage_details, logical_name)
                 if metric_column is None:
                     continue
-                part = stage_details[[stage_column, metric_column]].copy()
+                part = display_stages[[stage_column, metric_column]].copy()
                 part.columns = ["Etapa", "Linhas"]
                 part["Linhas"] = pd.to_numeric(part["Linhas"], errors="coerce")
                 part["Tipo"] = label
@@ -2386,14 +2416,15 @@ def render_pipeline(context: DashboardContext) -> None:
         figure.update_xaxes(title="Execução", type="category")
         figure.update_yaxes(title="Duração (s)", rangemode="tozero")
         plot(figure)
-
-    section_header("Etapas da execução mais recente")
-    dataframe_table(stage_details)
     download_csv(
         history,
         filename="historico_pipeline.csv",
         key="download_pipeline",
+        label="Baixar histórico de execuções (.csv)",
     )
+
+    section_header("Etapas da execução mais recente")
+    dataframe_table(stage_details)
 
 
 PAGE_RENDERERS: dict[str, Callable[[DashboardContext], None]] = {

@@ -405,8 +405,8 @@ pytest
 pytest --cov=ecommerce_analytics --cov-report=term-missing --cov-report=html
 ```
 
-Na validação mais recente, `241` testes passaram e a cobertura total de
-linhas/branches foi de `86,63%`, acima do limite mínimo configurado de
+Na regressão final, `350` testes passaram e a cobertura total de
+linhas/branches foi de `85,57%`, acima do limite mínimo configurado de
 `70%`. Na preparação de publicação, as dez páginas foram carregadas no
 Streamlit sem exceções. A instalação limpa foi validada com Python 3.12.10.
 

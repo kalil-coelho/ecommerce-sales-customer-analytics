@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from numbers import Real
@@ -30,6 +31,8 @@ from ecommerce_analytics.dashboard.semantics import (
     FavorableDirection,
     classify_comparison,
 )
+
+_DOWNLOAD_FILENAME = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*\.csv$")
 
 
 @dataclass(frozen=True)
@@ -362,15 +365,20 @@ def download_csv(
     filename: str,
     label: str = "Baixar dados filtrados (.csv)",
     key: str,
+    exclude_columns: tuple[str, ...] = (),
 ) -> None:
     """Disponibiliza uma exportação CSV quando há dados."""
 
+    if not _DOWNLOAD_FILENAME.fullmatch(filename):
+        raise ValueError(
+            "O nome físico do download deve ser portátil, sem caminho, espaços ou acentos."
+        )
     if frame.empty:
         st.button(label, disabled=True, key=f"{key}_disabled")
         return
     st.download_button(
         label=label,
-        data=dataframe_to_csv(frame),
+        data=dataframe_to_csv(frame, exclude_columns=exclude_columns),
         file_name=filename,
         mime="text/csv",
         key=key,

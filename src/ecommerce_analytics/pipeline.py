@@ -29,6 +29,7 @@ from ecommerce_analytics.loaders.duckdb_loader import (
 from ecommerce_analytics.logging_config import configure_logging
 from ecommerce_analytics.metrics.kpis import build_monthly_kpis, build_sales_snapshot
 from ecommerce_analytics.modeling.star import add_audit_facts, build_star_model
+from ecommerce_analytics.pipeline_lifecycle import PipelineRunLifecycle
 from ecommerce_analytics.quality.rules import (
     quality_summary,
     run_quality_checks_detailed,
@@ -203,19 +204,20 @@ def _build_gold(model, settings: Settings) -> dict[str, pd.DataFrame]:  # type: 
     }
 
 
-def run_pipeline(
+def _run_pipeline_body(
     settings: Settings,
     *,
+    run_id: str,
+    pipeline_started: pd.Timestamp,
+    logger: logging.Logger,
     generate_raw: bool = False,
     create_exports: bool = True,
 ) -> PipelineResult:
     """Executa todas as etapas e falha com contexto quando uma etapa não conclui."""
-    settings.ensure_directories()
-    logger = configure_logging(settings.project_root, settings.log_level)
-    run_id = f"RUN_{pd.Timestamp.now(tz='UTC'):%Y%m%dT%H%M%S}_{uuid4().hex[:8].upper()}"
     tracker = StageTracker(run_id, logger)
-    pipeline_started = pd.Timestamp.now(tz="UTC")
     previous_runs, previous_quality, previous_occurrences = _previous_audit_tables(settings)
+    if "run_id" in previous_runs:
+        previous_runs = previous_runs.loc[~previous_runs["run_id"].astype(str).eq(run_id)]
 
     if generate_raw:
         raw_tables = tracker.run("generate_demo", generate_demo, settings)
@@ -359,3 +361,37 @@ def run_pipeline(
         database_path=settings.database_path,
         exports=exports,
     )
+
+
+def run_pipeline(
+    settings: Settings,
+    *,
+    generate_raw: bool = False,
+    create_exports: bool = True,
+) -> PipelineResult:
+    """Executa o Pipeline com ciclo de vida observável e exceção preservada."""
+
+    settings.ensure_directories()
+    logger = configure_logging(settings.project_root, settings.log_level)
+    run_id = f"RUN_{pd.Timestamp.now(tz='UTC'):%Y%m%dT%H%M%S}_{uuid4().hex[:8].upper()}"
+    pipeline_started = pd.Timestamp.now(tz="UTC")
+    lifecycle = PipelineRunLifecycle(settings.database_path, run_id, pipeline_started)
+    lifecycle.start()
+    try:
+        return _run_pipeline_body(
+            settings,
+            run_id=run_id,
+            pipeline_started=pipeline_started,
+            logger=logger,
+            generate_raw=generate_raw,
+            create_exports=create_exports,
+        )
+    except Exception:
+        try:
+            lifecycle.finish("failed")
+        except Exception:
+            logger.exception(
+                "pipeline_lifecycle status=failed persistence=unavailable run_id=%s",
+                run_id,
+            )
+        raise

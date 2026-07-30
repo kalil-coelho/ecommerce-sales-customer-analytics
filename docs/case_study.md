@@ -131,7 +131,8 @@ A execução final materializou:
 - 171 células de cohort, com idades 0–17;
 - ABC de 400 produtos, 21 membros de categoria e 5.999 clientes;
 - 34.580 linhas do funil por mês, categoria, geografia e etapa;
-- 18 views para exploração, incluindo funil no grão de pedido, devoluções e canais.
+- 21 views SQL para exploração, incluindo funil no grão de pedido, devoluções,
+  canais, experiência canônica e históricos técnicos.
 
 As taxas são armazenadas entre 0 e 1 e formatadas como percentuais somente na
 apresentação.

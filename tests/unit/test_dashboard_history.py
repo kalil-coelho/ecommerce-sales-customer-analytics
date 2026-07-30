@@ -176,3 +176,18 @@ def test_duplicate_stage_is_rejected_instead_of_summed_in_chart() -> None:
 
     with pytest.raises(HistoryDataError, match="Etapas duplicadas"):
         validate_pipeline_stages(stages, run_id="RUN")
+
+
+def test_stage_order_precedes_translated_name_or_timestamp() -> None:
+    stages = pd.DataFrame(
+        {
+            "run_id": ["RUN", "RUN"],
+            "stage_name": ["second", "first"],
+            "stage_order": [2, 1],
+            "started_at": pd.to_datetime(["2026-01-01", "2026-01-02"], utc=True),
+        }
+    )
+
+    selected = validate_pipeline_stages(stages, run_id="RUN")
+
+    assert selected["stage_name"].tolist() == ["first", "second"]

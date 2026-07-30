@@ -118,7 +118,16 @@ def validate_pipeline_stages(stages: pd.DataFrame, *, run_id: str) -> pd.DataFra
     if duplicated.any():
         names = ", ".join(sorted(selected.loc[duplicated, "stage_name"].astype(str).unique()))
         raise HistoryDataError(f"Etapas duplicadas na execução {run_id}: {names}.")
-    return selected.sort_values("started_at", kind="stable").reset_index(drop=True)
+    if "stage_order" in selected and selected["stage_order"].notna().any():
+        selected["_stage_order"] = pd.to_numeric(selected["stage_order"], errors="coerce")
+        order = ["_stage_order", "started_at", "stage_name"]
+    else:
+        order = ["started_at", "stage_name"]
+    return (
+        selected.sort_values(order, kind="stable", na_position="last")
+        .drop(columns="_stage_order", errors="ignore")
+        .reset_index(drop=True)
+    )
 
 
 def quality_tooltip_frame(history: pd.DataFrame) -> pd.DataFrame:

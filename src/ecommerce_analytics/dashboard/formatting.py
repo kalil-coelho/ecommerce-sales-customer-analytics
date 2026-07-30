@@ -25,6 +25,8 @@ VALUE_LABELS = {
     "pending": "Pendente",
     "success": "Concluído",
     "failed": "Falhou",
+    "running": "Em execução",
+    "partial": "Parcial",
     "passed": "Aprovado",
     "warning": "Aviso",
     "critical": "Crítico",
@@ -410,7 +412,41 @@ def format_duration(seconds: float | int | None) -> str:
     return f"{remaining_seconds} s"
 
 
-def dataframe_to_csv(frame: pd.DataFrame) -> bytes:
-    """Exporta CSV amigável ao Excel, preservando acentos."""
+def prepare_download_dataframe(
+    frame: pd.DataFrame,
+    *,
+    exclude_columns: tuple[str, ...] = (),
+) -> pd.DataFrame:
+    """Prepara dados portáteis sem localizar medidas nem alterar o frame original."""
 
-    return frame.to_csv(index=False, sep=";", encoding="utf-8-sig").encode("utf-8-sig")
+    prepared = frame.drop(
+        columns=[column for column in exclude_columns if column in frame],
+        errors="ignore",
+    ).copy()
+    for column in prepared.select_dtypes(include=["datetime", "datetimetz"]).columns:
+        values = pd.to_datetime(prepared[column], errors="coerce")
+        has_time = any(
+            (value.hour, value.minute, value.second, value.microsecond) != (0, 0, 0, 0)
+            for value in values.dropna()
+        )
+        prepared[column] = values.map(
+            lambda value, include_time=has_time: (
+                value.isoformat(sep=" ", timespec="seconds")
+                if include_time and pd.notna(value)
+                else value.strftime("%Y-%m-%d")
+                if pd.notna(value)
+                else None
+            )
+        )
+    return prepared
+
+
+def dataframe_to_csv(
+    frame: pd.DataFrame,
+    *,
+    exclude_columns: tuple[str, ...] = (),
+) -> bytes:
+    """Exporta CSV UTF-8-SIG com ponto e vírgula e datas ISO não ambíguas."""
+
+    prepared = prepare_download_dataframe(frame, exclude_columns=exclude_columns)
+    return prepared.to_csv(index=False, sep=";").encode("utf-8-sig")
