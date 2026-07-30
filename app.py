@@ -27,6 +27,11 @@ from ecommerce_analytics.dashboard.data import (  # noqa: E402
     discover_relations,
     read_relation,
 )
+from ecommerce_analytics.dashboard.filter_notice import (  # noqa: E402
+    executive_filter_notice_details,
+    materially_selected_filters,
+    relevant_filter_limitations,
+)
 from ecommerce_analytics.dashboard.filtering import (  # noqa: E402
     FILTER_LABELS,
     build_seller_identity,
@@ -428,7 +433,26 @@ def main() -> None:
         seller_identity=seller_identity,
     )
     incompatible = unapplied_filters_by_relation(filtered, PAGE_RELATIONS[page])
-    if incompatible:
+    if page == "Resumo executivo":
+        default_start, default_end = period_bounds(_filter_sources(frames))
+        active_filters = materially_selected_filters(
+            filters,
+            default_start=default_start,
+            default_end=default_end,
+        )
+        relevant_limitations = relevant_filter_limitations(incompatible, active_filters)
+        if relevant_limitations:
+            st.warning(
+                "Alguns filtros não se aplicam a todos os indicadores desta página.",
+                icon="⚠️",
+            )
+            with st.expander("Detalhes dos filtros", expanded=False):
+                for detail in executive_filter_notice_details(relevant_limitations):
+                    st.caption(detail)
+                st.caption(
+                    "Os demais indicadores permanecem no universo compatível documentado."
+                )
+    elif incompatible:
         details = "; ".join(
             f"{relation}: {', '.join(FILTER_LABELS.get(name, name) for name in names)}"
             for relation, names in sorted(incompatible.items())

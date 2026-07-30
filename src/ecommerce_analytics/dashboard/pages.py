@@ -26,6 +26,15 @@ from ecommerce_analytics.dashboard.components import (
     section_header,
 )
 from ecommerce_analytics.dashboard.constants import COLORS
+from ecommerce_analytics.dashboard.executive_design import (
+    apply_executive_styles,
+    compact_brl_axis,
+    executive_header,
+    executive_profit_card,
+    executive_section,
+    localize_executive_categories,
+    style_executive_figure,
+)
 from ecommerce_analytics.dashboard.experience import (
     build_experience_analysis,
 )
@@ -377,10 +386,8 @@ def _render_trend(
 def render_executive(context: DashboardContext) -> None:
     """Página 1 — visão de gestão e alertas."""
 
-    page_header(
-        "Resumo executivo",
-        "Desempenho comercial, base de clientes e sinais operacionais no recorte atual.",
-    )
+    apply_executive_styles()
+    executive_header(context)
     metric_source = _metric_source(context)
     monthly = context.frame("vw_monthly_revenue")
     sales = context.frame("vw_sales_overview")
@@ -407,34 +414,44 @@ def render_executive(context: DashboardContext) -> None:
     customer_count = count_customers(customer_source)
     growth = changes.revenue_growth
 
-    cards = _metric_columns(6)
-    cards[0].metric("Receita reconhecida", format_brl(revenue))
-    cards[1].metric(metric_title("valid_orders"), format_number(orders))
-    cards[2].metric("Ticket médio", format_brl(ticket))
-    cards[3].metric(
-        "Lucro reconhecido",
-        format_brl(finance.recognized_profit),
-        secondary=(f"Margem reconhecida: {format_percent(finance.recognized_margin_rate)}"),
+    executive_section(
+        "Indicadores essenciais",
+        "Resultado financeiro e alcance comercial no período selecionado.",
     )
-    cards[4].metric(metric_title("active_customers"), format_number(customer_count))
-    cards[5].comparison_metric(
-        title="Receita reconhecida · último mês",
-        current_value=changes.latest_recognized_revenue,
-        comparison_value=changes.previous_recognized_revenue,
-        value_formatter=format_brl,
-        unit="percent",
-        calculation="relative",
-        favorable_direction="increase",
-        comparison_reference="versus mês anterior",
+    finance_cards = _metric_columns(5)
+    finance_cards[0].metric("Receita reconhecida", format_brl(revenue))
+    executive_profit_card(
+        finance_cards[1].container,
+        value=format_brl(finance.recognized_profit),
+        margin=format_percent(finance.recognized_margin_rate),
     )
+    finance_cards[2].metric("Pedidos comerciais válidos", format_number(orders))
+    finance_cards[3].metric("Clientes com pedidos válidos", format_number(customer_count))
+    finance_cards[4].metric("Ticket médio", format_brl(ticket))
 
-    new_customers, recurring_customers = _customer_mix(sales, monthly, customers)
-    mix_columns = _metric_columns(2, max_per_row=2)
-    mix_columns[0].metric("Novos clientes · último mês", format_number(new_customers))
-    mix_columns[1].metric(
-        "Clientes recorrentes · último mês",
-        format_number(recurring_customers),
+    executive_section(
+        "Pulso do último mês",
+        "Comparação de receita e composição recente da base de clientes.",
     )
+    with st.container(key="executive_pulse"):
+        pulse_cards = _metric_columns(3)
+        pulse_cards[0].comparison_metric(
+            title="Receita reconhecida · último mês",
+            current_value=changes.latest_recognized_revenue,
+            comparison_value=changes.previous_recognized_revenue,
+            value_formatter=format_brl,
+            unit="percent",
+            calculation="relative",
+            favorable_direction="increase",
+            comparison_reference="versus mês anterior",
+        )
+
+        new_customers, recurring_customers = _customer_mix(sales, monthly, customers)
+        pulse_cards[1].metric("Novos clientes · último mês", format_number(new_customers))
+        pulse_cards[2].metric(
+            "Clientes recorrentes · último mês",
+            format_number(recurring_customers),
+        )
     st.caption(
         "Receita reconhecida é líquida de reembolsos concluídos; lucro reconhecido "
         "é receita reconhecida menos custo reconhecido. "
@@ -442,19 +459,31 @@ def render_executive(context: DashboardContext) -> None:
         "ao menos um pedido válido. Os cards respeitam as dimensões disponíveis."
     )
 
-    section_header(
+    executive_section(
         "Movimento do negócio",
         "A tendência antecede os recortes que ajudam a explicar a variação.",
     )
     left, right = st.columns([1.55, 1])
     with left:
-        _render_trend(
-            metric_source,
-            "recognized_revenue",
-            title="Receita reconhecida por mês",
-            y_title="Receita reconhecida",
-            money=True,
-        )
+        trend = time_series(metric_source, "recognized_revenue")
+        if trend.empty:
+            no_data("A série temporal de receita reconhecida não está disponível.")
+        else:
+            plot(
+                compact_brl_axis(
+                    style_executive_figure(
+                        line_figure(
+                            trend,
+                            x="period",
+                            y="value",
+                            title="Receita reconhecida por mês",
+                            y_title="Receita reconhecida",
+                            money=True,
+                        )
+                    ),
+                    axis="y",
+                )
+            )
     with right:
         category = sales
         if resolve_column(category, "category") is None:
@@ -469,18 +498,23 @@ def render_executive(context: DashboardContext) -> None:
             no_data("O detalhamento por categoria ainda não está disponível.")
         else:
             plot(
-                bar_figure(
-                    category_data,
-                    x="value",
-                    y="dimension",
-                    title="Categorias com maior receita reconhecida",
-                    x_title="Receita reconhecida",
-                    orientation="h",
-                    money=True,
+                compact_brl_axis(
+                    style_executive_figure(
+                        bar_figure(
+                            localize_executive_categories(category_data),
+                            x="value",
+                            y="dimension",
+                            title="Categorias com maior receita reconhecida",
+                            x_title="Receita reconhecida",
+                            orientation="h",
+                            money=True,
+                        )
+                    ),
+                    axis="x",
                 )
             )
 
-    section_header(
+    executive_section(
         "Leitura executiva",
         "Alertas são descritivos e não substituem metas operacionais definidas pelo negócio.",
     )
@@ -497,27 +531,21 @@ def render_executive(context: DashboardContext) -> None:
     with alert_columns[0]:
         if late_rate is None:
             st.info("A taxa de atraso não está disponível neste recorte.")
-        elif late_rate >= 0.15:
-            st.warning(f"Taxa de entregas atrasadas: {format_percent(late_rate)}.")
         else:
-            st.success(f"Taxa de entregas atrasadas: {format_percent(late_rate)}.")
+            st.info(f"Taxa de entregas atrasadas: {format_percent(late_rate)}.")
     with alert_columns[1]:
         if cancellation_rate is None:
             st.info("A taxa de cancelamento não está disponível neste recorte.")
-        elif cancellation_rate >= 0.08:
-            st.warning(f"Taxa de cancelamento: {format_percent(cancellation_rate)}.")
         else:
-            st.success(f"Taxa de cancelamento: {format_percent(cancellation_rate)}.")
+            st.info(f"Taxa de cancelamento: {format_percent(cancellation_rate)}.")
     with alert_columns[2]:
         if review_score is None:
             st.info("A avaliação média não está disponível neste recorte.")
-        elif review_score < 3.5:
-            st.warning(f"Avaliação média: {format_number(review_score, decimals=2)} / 5.")
         else:
             detail = (
                 f" · {format_percent(negative_rate)} negativas" if negative_rate is not None else ""
             )
-            st.success(f"Avaliação média: {format_number(review_score, decimals=2)} / 5{detail}.")
+            st.info(f"Avaliação média: {format_number(review_score, decimals=2)} / 5{detail}.")
 
     if growth is not None:
         direction = "cresceu" if growth >= 0 else "recuou"
@@ -527,11 +555,12 @@ def render_executive(context: DashboardContext) -> None:
             "Use as páginas temáticas para separar composição comercial, retenção e "
             "gargalos operacionais."
         )
-    download_csv(
-        sales if not sales.empty else metric_source,
-        filename="resumo_executivo_filtrado.csv",
-        key="download_executive",
-    )
+    with st.container(key="executive_download"):
+        download_csv(
+            sales if not sales.empty else metric_source,
+            filename="resumo_executivo_filtrado.csv",
+            key="download_executive",
+        )
 
 
 def render_sales(context: DashboardContext) -> None:
